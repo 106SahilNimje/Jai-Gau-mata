@@ -1,0 +1,236 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  TEAMMATE
+  CLIENT
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum NotificationType {
+  MESSAGE
+  CALL
+  MEETING
+  TICKET
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      Role     @default(CLIENT)
+  avatar    String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  createdTickets   Ticket[] @relation("TicketCreator")
+  assignedTickets  Ticket[] @relation("TicketAssignee")
+  ticketComments   TicketComment[]
+  ticketDeadlineHistory TicketDeadlineHistory[]
+  sentMessages     Message[]
+  conversationMembers ConversationMember[]
+  organizedMeetings Meeting[] @relation("MeetingOrganizer")
+  meetingParticipants MeetingParticipant[]
+  callParticipants CallParticipant[]
+  notifications      Notification[]
+}
+
+model TicketBucket {
+  id        String   @id @default(cuid())
+  name      String
+  color     String   @default("#6366f1")
+  order     Int      @default(0)
+  isDone    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  tickets Ticket[]
+}
+
+model Ticket {
+  id          String         @id @default(cuid())
+  title       String
+  description String
+  status      TicketStatus   @default(OPEN)
+  priority    TicketPriority @default(MEDIUM)
+  bucketId    String?
+  position    Int            @default(0)
+  createdById String
+  assignedToId String?
+  deadline    DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  bucket     TicketBucket? @relation(fields: [bucketId], references: [id], onDelete: SetNull)
+  createdBy  User          @relation("TicketCreator", fields: [createdById], references: [id])
+  assignedTo User?         @relation("TicketAssignee", fields: [assignedToId], references: [id])
+  comments   TicketComment[]
+  deadlineHistory TicketDeadlineHistory[]
+}
+
+model TicketDeadlineHistory {
+  id           String   @id @default(cuid())
+  ticketId     String
+  assigneeId   String
+  deadline     DateTime
+  missedReason String?
+  createdAt    DateTime @default(now())
+
+  ticket   Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  assignee User   @relation(fields: [assigneeId], references: [id])
+}
+
+model TicketComment {
+  id        String   @id @default(cuid())
+  content   String
+  ticketId  String
+  authorId  String
+  createdAt DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User   @relation(fields: [authorId], references: [id])
+}
+
+model Conversation {
+  id        String           @id @default(cuid())
+  type      ConversationType @default(DIRECT)
+  name      String?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  members  ConversationMember[]
+  messages Message[]
+  topics   ConversationTopic[]
+}
+
+model ConversationTopic {
+  id             String   @id @default(cuid())
+  conversationId String
+  name           String
+  icon           String   @default("💬")
+  createdById    String
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  messages     Message[]
+}
+
+model ConversationMember {
+  id             String    @id @default(cuid())
+  conversationId String
+  userId         String
+  joinedAt       DateTime  @default(now())
+  lastReadAt     DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@unique([conversationId, userId])
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  topicId        String?
+  senderId       String
+  content        String
+  replyToId      String?
+  fileUrl        String?
+  fileName       String?
+  fileType       String?
+  createdAt      DateTime @default(now())
+
+  conversation Conversation       @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  topic        ConversationTopic? @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  sender       User               @relation(fields: [senderId], references: [id])
+  replyTo      Message?           @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      Message[]          @relation("MessageReplies")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String
+  link      String?
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Meeting {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  startTime   DateTime
+  endTime     DateTime
+  organizerId String
+  meetingLink String?
+  createdAt   DateTime @default(now())
+
+  organizer    User                 @relation("MeetingOrganizer", fields: [organizerId], references: [id])
+  participants MeetingParticipant[]
+}
+
+model MeetingParticipant {
+  id        String @id @default(cuid())
+  meetingId String
+  userId    String
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@unique([meetingId, userId])
+}
+
+model CallSession {
+  id             String   @id @default(cuid())
+  conversationId String?
+  isGroup        Boolean  @default(false)
+  startedAt      DateTime @default(now())
+  endedAt        DateTime?
+  startedById    String
+
+  participants CallParticipant[]
+}
+
+model CallParticipant {
+  id            String    @id @default(cuid())
+  callSessionId String
+  userId        String
+  joinedAt      DateTime  @default(now())
+  leftAt        DateTime?
+
+  callSession CallSession @relation(fields: [callSessionId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id])
+
+  @@unique([callSessionId, userId])
+}
