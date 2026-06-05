@@ -48,8 +48,12 @@ export async function GET(
     include: {
       createdBy: { select: { id: true, name: true, role: true, email: true } },
       assignedTo: { select: { id: true, name: true, role: true, email: true } },
+      files: true,
       comments: {
-        include: { author: { select: { id: true, name: true, role: true } } },
+        include: {
+          author: { select: { id: true, name: true, role: true } },
+          files: true,
+        },
         orderBy: { createdAt: "asc" },
       },
       deadlineHistory: {
@@ -190,7 +194,10 @@ export async function PATCH(
   }
 }
 
-const commentSchema = z.object({ content: z.string().min(1) });
+const commentSchema = z.object({
+  content: z.string().min(1),
+  fileIds: z.array(z.string()).optional(),
+});
 
 export async function POST(
   request: NextRequest,
@@ -205,17 +212,28 @@ export async function POST(
 
   try {
     const body = await request.json();
-    const { content } = commentSchema.parse(body);
+    const { content, fileIds } = commentSchema.parse(body);
 
     const comment = await prisma.ticketComment.create({
-      data: { content, ticketId: id, authorId: session.id },
-      include: { author: { select: { id: true, name: true, role: true } } },
+      data: {
+        content,
+        ticketId: id,
+        authorId: session.id,
+        files: fileIds ? {
+          connect: fileIds.map((fid) => ({ id: fid }))
+        } : undefined,
+      },
+      include: {
+        author: { select: { id: true, name: true, role: true } },
+        files: true,
+      },
     });
 
     await prisma.ticket.update({ where: { id }, data: { updatedAt: new Date() } });
 
     return NextResponse.json(comment, { status: 201 });
-  } catch {
+  } catch (err) {
+    console.error("Failed to add comment", err);
     return NextResponse.json({ error: "Failed to add comment" }, { status: 400 });
   }
 }

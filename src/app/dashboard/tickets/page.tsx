@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useState, Suspense, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Plus, Paperclip, X } from "lucide-react";
 import {
   statusColors,
   priorityColors,
   ticketStatusLabels,
   ticketPriorityLabels,
 } from "@/lib/utils";
+import { getFileSizeString } from "@/lib/file-validation";
 import { deadlineStatus, formatDeadline, fromDatetimeLocalValue } from "@/lib/ticket-deadline";
 
 interface Ticket {
@@ -37,6 +38,9 @@ function TicketsContent() {
     deadline: "",
   });
   const [loading, setLoading] = useState(false);
+  const [attachedFiles, setAttachedFiles] = useState<{ id: string; name: string; url: string; size: number; type: string }[]>([]);
+  const [uploadQueue, setUploadQueue] = useState<{ id: string; name: string; progress: number }[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   function loadTickets() {
     fetch("/api/tickets")
@@ -51,6 +55,71 @@ function TicketsContent() {
       .then(setContacts);
   }, []);
 
+  async function uploadFiles(files: FileList) {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const queueId = crypto.randomUUID();
+      setUploadQueue((prev) => [...prev, { id: queueId, name: file.name, progress: 0 }]);
+
+      const xhr = new XMLHttpRequest();
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const p = new Promise<{ id: string; fileUrl: string; fileName: string; size: number; fileType: string }>((resolve, reject) => {
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            const percent = Math.round((event.loaded / event.total) * 100);
+            setUploadQueue((prev) =>
+              prev.map((item) => (item.id === queueId ? { ...item, progress: percent } : item))
+            );
+          }
+        };
+
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(JSON.parse(xhr.responseText));
+          } else {
+            try {
+              const err = JSON.parse(xhr.responseText);
+              reject(new Error(err.error || "Upload failed"));
+            } catch {
+              reject(new Error("Upload failed"));
+            }
+          }
+        };
+
+        xhr.onerror = () => reject(new Error("Network error"));
+        xhr.open("POST", "/api/upload");
+        xhr.send(formData);
+      });
+
+      try {
+        const data = await p;
+        setAttachedFiles((prev) => [
+          ...prev,
+          {
+            id: data.id,
+            name: data.fileName,
+            url: data.fileUrl,
+            size: data.size,
+            type: data.fileType,
+          },
+        ]);
+      } catch (err: any) {
+        alert(err.message || "Upload failed");
+      } finally {
+        setUploadQueue((prev) => prev.filter((item) => item.id !== queueId));
+      }
+    }
+  }
+
+  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    if (e.target.files) {
+      await uploadFiles(e.target.files);
+    }
+    e.target.value = "";
+  }
+
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
@@ -61,9 +130,11 @@ function TicketsContent() {
         ...form,
         assignedToId: form.assignedToId || undefined,
         deadline: form.deadline ? fromDatetimeLocalValue(form.deadline) : undefined,
+        fileIds: attachedFiles.map((f) => f.id),
       }),
     });
     setForm({ title: "", description: "", priority: "MEDIUM", assignedToId: "", deadline: "" });
+    setAttachedFiles([]);
     setShowForm(false);
     setLoading(false);
     loadTickets();
@@ -89,6 +160,61 @@ function TicketsContent() {
             className="w-full px-3 py-2 border border-slate-200 rounded-lg h-24 resize-none"
             required
           />
+          
+          {/* File Attachments Area */}
+          <div className="space-y-3">
+            <input
+              type="file"
+              ref={fileInputRef}
+              onChange={handleFileSelect}
+              multiple
+              className="hidden"
+            />
+            
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadQueue.length > 0}
+              className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
+            >
+              <Paperclip size={14} /> Attach Files
+            </button>
+
+            {/* Uploading Progress */}
+            {uploadQueue.length > 0 && (
+              <div className="space-y-1">
+                {uploadQueue.map((item) => (
+                  <div key={item.id} className="flex items-center gap-3 text-xs text-slate-500">
+                    <span className="truncate max-w-[200px]">Uploading {item.name}...</span>
+                    <div className="w-32 bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                      <div className="bg-indigo-600 h-full rounded-full" style={{ width: `${item.progress}%` }} />
+                    </div>
+                    <span>{item.progress}%</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Attached Files List */}
+            {attachedFiles.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {attachedFiles.map((file) => (
+                  <div key={file.id} className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg py-1 px-2.5 text-xs text-slate-700 font-medium">
+                    <span>📎</span>
+                    <span className="truncate max-w-[150px]">{file.name}</span>
+                    <span className="text-slate-400">({getFileSizeString(file.size)})</span>
+                    <button
+                      type="button"
+                      onClick={() => setAttachedFiles((prev) => prev.filter((f) => f.id !== file.id))}
+                      className="p-0.5 hover:bg-slate-200 rounded text-slate-400 hover:text-red-500"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
           <TicketFormRow form={form} setForm={setForm} contacts={contacts} />
           <div className="flex gap-2">
             <button

@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Calendar,
   Columns3,
+  FileText,
   LayoutDashboard,
   LogOut,
   MessageSquare,
@@ -27,6 +28,7 @@ const navItems = [
   { href: "/dashboard/board", label: "Board", icon: Columns3 },
   { href: "/dashboard/chat", label: "Chat", icon: MessageSquare },
   { href: "/dashboard/calendar", label: "Calendar", icon: Calendar },
+  { href: "/dashboard/files", label: "Files", icon: FileText },
 ];
 
 export default function Sidebar({ user }: { user: User }) {

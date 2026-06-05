@@ -29,21 +29,57 @@ export async function GET(
   const messages = await prisma.message.findMany({
     where: {
       conversationId: id,
-      OR: [{ fileUrl: { not: null } }, { content: { contains: "http" } }],
+      OR: [
+        { fileUrl: { not: null } },
+        { files: { some: {} } },
+        { content: { contains: "http" } }
+      ],
     },
-    select: {
-      id: true,
-      content: true,
-      fileUrl: true,
-      fileName: true,
-      fileType: true,
-      createdAt: true,
+    include: {
       sender: { select: { id: true, name: true } },
+      files: true,
     },
     orderBy: { createdAt: "asc" },
   });
 
-  const categorized = categorizeMessages(messages);
+  const flattenedMessages: any[] = [];
+  for (const msg of messages) {
+    if (msg.files && msg.files.length > 0) {
+      for (const f of msg.files) {
+        flattenedMessages.push({
+          id: f.id,
+          content: msg.content,
+          fileUrl: f.url,
+          fileName: f.name,
+          fileType: f.type,
+          createdAt: msg.createdAt,
+          sender: msg.sender,
+        });
+      }
+    } else if (msg.fileUrl) {
+      flattenedMessages.push({
+        id: msg.id,
+        content: msg.content,
+        fileUrl: msg.fileUrl,
+        fileName: msg.fileName,
+        fileType: msg.fileType,
+        createdAt: msg.createdAt,
+        sender: msg.sender,
+      });
+    } else {
+      flattenedMessages.push({
+        id: msg.id,
+        content: msg.content,
+        fileUrl: null,
+        fileName: null,
+        fileType: null,
+        createdAt: msg.createdAt,
+        sender: msg.sender,
+      });
+    }
+  }
+
+  const categorized = categorizeMessages(flattenedMessages);
 
   return NextResponse.json({
     conversationId: id,

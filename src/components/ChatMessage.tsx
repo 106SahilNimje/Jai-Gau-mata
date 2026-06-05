@@ -1,7 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { cn, getInitials } from "@/lib/utils";
 import { getRoleTheme } from "@/lib/role-theme";
+import { getFileCategory, getFileSizeString } from "@/lib/file-validation";
+import { X, Download } from "lucide-react";
 
 export interface ChatMessageData {
   id: string;
@@ -20,6 +23,7 @@ export interface ChatMessageData {
   fileUrl?: string | null;
   fileName?: string | null;
   fileType?: string | null;
+  files?: { id: string; url: string; name: string; type: string; size: number }[];
 }
 
 export function normalizeMessage(raw: ChatMessageData): ChatMessageData {
@@ -77,9 +81,20 @@ export function ChatMessage({
 }: ChatMessageProps) {
   const theme = getRoleTheme(message.sender.role);
   const time = formatTime(message.createdAt);
-  const hasText =
-    message.content &&
-    !(isAudioMessage(message) && message.content === "🎤 Voice message");
+  
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  // Fallback for single legacy attachments or new database relational attachments
+  const attachments = message.files || (message.fileUrl ? [{
+    id: message.id,
+    url: message.fileUrl,
+    name: message.fileName || "File",
+    type: message.fileType || "application/octet-stream",
+    size: 0
+  }] : []);
+
+  const hasAttachments = attachments.length > 0;
+  const hasText = message.content && !(!message.content.trim() && hasAttachments);
 
   return (
     <div
@@ -139,29 +154,80 @@ export function ChatMessage({
               </div>
             )}
 
-            {message.fileUrl && isAudioMessage(message) ? (
-              <audio
-                controls
-                preload="metadata"
-                src={message.fileUrl}
-                className="mb-0.5 h-8 max-w-full"
-              />
-            ) : message.fileUrl ? (
-              <a
-                href={message.fileUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={cn(
-                  "mb-0.5 flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium",
-                  isOwn
-                    ? "bg-white/15 text-white hover:bg-white/20"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                )}
-              >
-                <span aria-hidden>📎</span>
-                <span className="truncate">{message.fileName || "File"}</span>
-              </a>
-            ) : null}
+            {/* Attachments rendering */}
+            {hasAttachments && (
+              <div className="flex flex-col gap-1.5 mb-1 mt-0.5">
+                {attachments.map((item) => {
+                  const cat = getFileCategory(item.type, item.name);
+                  if (cat === "image") {
+                    return (
+                      <div key={item.id} className="relative rounded-lg overflow-hidden border border-black/5 max-w-full">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={item.url}
+                          alt={item.name}
+                          className="max-h-56 max-w-full object-cover cursor-pointer hover:opacity-95"
+                          onClick={() => setLightboxUrl(item.url)}
+                        />
+                      </div>
+                    );
+                  }
+                  if (cat === "video") {
+                    return (
+                      <div key={item.id} className="relative rounded-lg overflow-hidden max-w-full">
+                        <video
+                          src={item.url}
+                          controls
+                          preload="metadata"
+                          className="max-h-56 max-w-full rounded-lg object-contain bg-black"
+                        />
+                      </div>
+                    );
+                  }
+                  if (cat === "audio") {
+                    return (
+                      <div key={item.id} className="mt-1 min-w-[200px]">
+                        <audio
+                          src={item.url}
+                          controls
+                          preload="metadata"
+                          className="h-8 w-full max-w-full rounded"
+                        />
+                      </div>
+                    );
+                  }
+                  // Document / Archive / Other
+                  return (
+                    <div key={item.id} className="min-w-[200px] max-w-xs">
+                      <a
+                        href={`${item.url}?download=true`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={cn(
+                          "flex items-center gap-2.5 rounded-xl border p-2 text-xs font-medium transition-colors hover:no-underline select-none",
+                          isOwn
+                            ? "border-white/10 bg-white/10 text-white hover:bg-white/15"
+                            : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                        )}
+                      >
+                        <div className={cn(
+                          "flex h-8 w-8 items-center justify-center rounded-lg text-sm shrink-0",
+                          isOwn ? "bg-white/15 text-white" : "bg-indigo-50 text-indigo-700"
+                        )}>
+                          📎
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold text-left">{item.name}</p>
+                          <p className={cn("text-[9px] text-left", isOwn ? "text-white/60" : "text-slate-400")}>
+                            {item.size > 0 ? getFileSizeString(item.size) : "Download"}
+                          </p>
+                        </div>
+                      </a>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {(hasText || !message.fileUrl) && (
               <p className="break-words whitespace-pre-wrap">
@@ -189,7 +255,7 @@ export function ChatMessage({
               </p>
             )}
 
-            {!hasText && message.fileUrl && (
+            {!hasText && hasAttachments && (
               <span
                 className={cn(
                   "mt-0.5 flex justify-end text-[10px] tabular-nums",
@@ -202,6 +268,39 @@ export function ChatMessage({
           </div>
         </div>
       </div>
+
+      {/* Lightbox Modal */}
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/95 flex items-center justify-center p-4"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <div className="absolute top-4 right-4 flex gap-3 z-10">
+            <a
+              href={`${lightboxUrl}?download=true`}
+              onClick={(e) => e.stopPropagation()}
+              className="p-2 bg-white/10 hover:bg-white/20 rounded-full text-white"
+              title="Download full size"
+            >
+              <Download size={20} />
+            </a>
+            <button
+              type="button"
+              className="p-2 bg-white/10 hover:bg-white/20 rounded-full text-white"
+              onClick={() => setLightboxUrl(null)}
+            >
+              <X size={20} />
+            </button>
+          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={lightboxUrl}
+            alt="Preview"
+            className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 }

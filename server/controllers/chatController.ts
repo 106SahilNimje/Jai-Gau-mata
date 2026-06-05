@@ -22,10 +22,27 @@ export async function handleSendMessage(
     fileUrl?: string;
     fileName?: string;
     fileType?: string;
+    fileIds?: string[];
   }
 ) {
   const user = socket.data.user as SocketUser;
   try {
+    let fileConnect: any = undefined;
+    if (data.fileIds && data.fileIds.length > 0) {
+      fileConnect = {
+        connect: data.fileIds.map((id: string) => ({ id }))
+      };
+    } else if (data.fileUrl) {
+      const uploadedFile = await prisma.uploadedFile.findUnique({
+        where: { url: data.fileUrl }
+      });
+      if (uploadedFile) {
+        fileConnect = {
+          connect: { id: uploadedFile.id }
+        };
+      }
+    }
+
     const message = await prisma.message.create({
       data: {
         conversationId: data.conversationId,
@@ -42,6 +59,7 @@ export async function handleSendMessage(
         fileUrl: data.fileUrl || null,
         fileName: data.fileName || null,
         fileType: data.fileType || null,
+        files: fileConnect,
       },
       include: {
         sender: { select: { id: true, name: true, role: true } },

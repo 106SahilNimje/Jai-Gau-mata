@@ -7,6 +7,7 @@ import { GroupProfilePanel } from "@/components/GroupProfilePanel";
 import { GroupTopicsSidebar, type ChatTopic } from "@/components/GroupTopicsSidebar";
 import { EmojiPicker } from "@/components/EmojiPicker";
 import { VoiceMessageButton } from "@/components/VoiceMessageButton";
+import { getFileSizeString } from "@/lib/file-validation";
 import { getSocket } from "@/lib/socket";
 import { useSocketToken } from "@/hooks/useSocketToken";
 import { getInitials } from "@/lib/utils";
@@ -70,12 +71,19 @@ export default function ChatPage() {
   const [typing, setTyping] = useState<string | null>(null);
   const { startCall: beginCall } = useActiveCall();
   const [replyTo, setReplyTo] = useState<ChatMessageData | null>(null);
-  const [pendingFile, setPendingFile] = useState<{
+  const [pendingFiles, setPendingFiles] = useState<{
+    id: string;
     fileUrl: string;
     fileName: string;
     fileType: string;
-  } | null>(null);
-  const [uploading, setUploading] = useState(false);
+    size: number;
+  }[]>([]);
+  const [uploadQueue, setUploadQueue] = useState<{
+    id: string;
+    fileName: string;
+    progress: number;
+  }[]>([]);
+  const [dragging, setDragging] = useState(false);
   const [showGroupSettings, setShowGroupSettings] = useState(false);
   const [activeTopicId, setActiveTopicId] = useState<string | null>(null);
   const [topics, setTopics] = useState<ChatTopic[]>([]);
@@ -411,24 +419,91 @@ export default function ChatPage() {
     setActiveId(conv.id);
   }
 
-  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    const form = new FormData();
-    form.append("file", file);
-    const res = await fetch("/api/upload", { method: "POST", body: form });
-    const data = await res.json();
-    setUploading(false);
-    if (res.ok) {
-      setPendingFile({
-        fileUrl: data.fileUrl,
-        fileName: data.fileName,
-        fileType: data.fileType,
+  async function uploadFilesAction(filesToUpload: File[]) {
+    for (const file of filesToUpload) {
+      const queueId = crypto.randomUUID();
+      setUploadQueue((prev) => [...prev, { id: queueId, fileName: file.name, progress: 0 }]);
+
+      const xhr = new XMLHttpRequest();
+      const form = new FormData();
+      form.append("file", file);
+
+      const uploadPromise = new Promise<{ id: string; fileUrl: string; fileName: string; fileType: string; size: number }>((resolve, reject) => {
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            const percent = Math.round((event.loaded / event.total) * 100);
+            setUploadQueue((prev) =>
+              prev.map((item) => (item.id === queueId ? { ...item, progress: percent } : item))
+            );
+          }
+        };
+
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            try {
+              resolve(JSON.parse(xhr.responseText));
+            } catch {
+              reject(new Error("Invalid response"));
+            }
+          } else {
+            try {
+              const err = JSON.parse(xhr.responseText);
+              reject(new Error(err.error || "Upload failed"));
+            } catch {
+              reject(new Error("Upload failed"));
+            }
+          }
+        };
+
+        xhr.onerror = () => reject(new Error("Network error"));
+        xhr.open("POST", "/api/upload");
+        xhr.send(form);
       });
+
+      try {
+        const data = await uploadPromise;
+        setPendingFiles((prev) => [
+          ...prev,
+          {
+            id: data.id,
+            fileUrl: data.fileUrl,
+            fileName: data.fileName,
+            fileType: data.fileType,
+            size: data.size,
+          },
+        ]);
+      } catch (err: any) {
+        alert(err.message || "Upload failed");
+      } finally {
+        setUploadQueue((prev) => prev.filter((item) => item.id !== queueId));
+      }
     }
+  }
+
+  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const filesList = e.target.files;
+    if (!filesList || filesList.length === 0) return;
+    await uploadFilesAction(Array.from(filesList));
     e.target.value = "";
   }
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragging(true);
+  };
+
+  const handleDragLeave = () => {
+    setDragging(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    const filesList = e.dataTransfer.files;
+    if (filesList && filesList.length > 0) {
+      await uploadFilesAction(Array.from(filesList));
+    }
+  };
 
   async function createTopic(name: string) {
     if (!activeId) return;
@@ -453,25 +528,31 @@ export default function ChatPage() {
 
   function sendMessagePayload(
     content: string,
-    file?: { fileUrl: string; fileName: string; fileType: string } | null,
+    files: { id: string; fileUrl: string; fileName: string; fileType: string; size: number }[] = [],
     reply?: ChatMessageData | null
   ) {
-    if ((!content.trim() && !file) || !activeId || !currentUser) return;
+    if ((!content.trim() && files.length === 0) || !activeId || !currentUser) return;
+
+    const firstFile = files[0];
+    const fileIds = files.map((f) => f.id);
 
     const payload = {
       conversationId: activeId,
       topicId: activeTopicId,
       content: content.trim(),
       replyToId: reply?.id,
-      ...file,
+      fileIds,
+      fileUrl: firstFile?.fileUrl || null,
+      fileName: firstFile?.fileName || null,
+      fileType: firstFile?.fileType || null,
     };
 
-    const isVoice = file?.fileType?.startsWith("audio/") ?? false;
+    const isVoice = firstFile?.fileType?.startsWith("audio/") ?? false;
     const optimistic: ChatMessageData = {
       id: `temp-${Date.now()}`,
       conversationId: activeId,
       topicId: activeTopicId,
-      content: content.trim() || (isVoice ? "🎤 Voice message" : file ? `📎 ${file.fileName}` : ""),
+      content: content.trim() || (isVoice ? "🎤 Voice message" : firstFile ? `📎 ${firstFile.fileName}` : ""),
       createdAt: new Date().toISOString(),
       senderId: currentUser.id,
       sender: {
@@ -483,7 +564,9 @@ export default function ChatPage() {
       replyTo: reply
         ? { id: reply.id, content: reply.content, sender: { name: reply.sender.name } }
         : null,
-      ...file,
+      fileUrl: firstFile?.fileUrl || null,
+      fileName: firstFile?.fileName || null,
+      fileType: firstFile?.fileType || null,
     };
     setMessages((prev) => {
       const next = [...prev, optimistic];
@@ -495,18 +578,18 @@ export default function ChatPage() {
 
   function sendMessage(e: React.FormEvent) {
     e.preventDefault();
-    if ((!input.trim() && !pendingFile) || !activeId || !currentUser) return;
+    if ((!input.trim() && pendingFiles.length === 0) || !activeId || !currentUser) return;
 
-    sendMessagePayload(input, pendingFile, replyTo);
+    sendMessagePayload(input, pendingFiles, replyTo);
     setInput("");
     setReplyTo(null);
-    setPendingFile(null);
+    setPendingFiles([]);
     setShowEmojiPicker(false);
     socketRef.current?.emit("typing:stop", activeId);
   }
 
-  function handleVoiceRecorded(file: { fileUrl: string; fileName: string; fileType: string }) {
-    sendMessagePayload("", file, replyTo);
+  function handleVoiceRecorded(file: { id: string; fileUrl: string; fileName: string; fileType: string; size: number }) {
+    sendMessagePayload("", [file], replyTo);
     setReplyTo(null);
   }
 
@@ -544,7 +627,20 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 overflow-hidden">
+    <div 
+      className="flex h-full min-h-0 overflow-hidden relative"
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {dragging && (
+        <div className="absolute inset-0 z-[100] bg-indigo-950/60 backdrop-blur-sm flex items-center justify-center pointer-events-none">
+          <div className="border-4 border-dashed border-white rounded-2xl p-8 max-w-sm text-center text-white">
+            <p className="text-xl font-bold mb-2">Drop files here to upload</p>
+            <p className="text-sm opacity-80">Images, Videos, Documents, and Archives are supported</p>
+          </div>
+        </div>
+      )}
       <div className="w-80 shrink-0 border-r border-slate-200 bg-white flex flex-col min-h-0">
         <div className="p-4 border-b border-slate-200 flex items-center justify-between">
           <h1 className="font-bold text-slate-900">Chat</h1>
@@ -786,32 +882,79 @@ export default function ChatPage() {
                   </button>
                 </div>
               )}
-              {pendingFile && (
-                <div className="px-4 pt-2 flex items-center gap-2 text-xs text-slate-600">
-                  📎 {pendingFile.fileName}
-                  <button type="button" onClick={() => setPendingFile(null)}>
-                    <X size={14} />
-                  </button>
+              {/* Upload Queue progress */}
+              {uploadQueue.length > 0 && (
+                <div className="px-4 pt-2 space-y-1">
+                  {uploadQueue.map((item) => (
+                    <div key={item.id} className="flex items-center justify-between text-xs text-slate-500 gap-4">
+                      <span className="truncate max-w-[200px]">Uploading {item.fileName}...</span>
+                      <div className="flex-1 bg-slate-200 h-1.5 rounded-full overflow-hidden max-w-xs">
+                        <div 
+                          className="bg-indigo-600 h-full rounded-full transition-all duration-200" 
+                          style={{ width: `${item.progress}%` }} 
+                        />
+                      </div>
+                      <span className="tabular-nums">{item.progress}%</span>
+                    </div>
+                  ))}
                 </div>
               )}
+
+              {/* Pending attachments strip */}
+              {pendingFiles.length > 0 && (
+                <div className="px-4 pt-2 flex flex-wrap gap-2">
+                  {pendingFiles.map((file) => {
+                    const isImg = file.fileType.startsWith("image/");
+                    return (
+                      <div key={file.id} className="relative group bg-slate-50 border border-slate-200 rounded-lg p-1.5 pr-8 flex items-center gap-2 max-w-[240px]">
+                        {isImg ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img 
+                            src={file.fileUrl} 
+                            alt={file.fileName} 
+                            className="w-8 h-8 rounded object-cover" 
+                          />
+                        ) : (
+                          <div className="w-8 h-8 bg-indigo-50 text-indigo-600 rounded flex items-center justify-center text-[10px] font-bold shrink-0">
+                            📎
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-700 truncate">{file.fileName}</p>
+                          <p className="text-[10px] text-slate-400">{getFileSizeString(file.size)}</p>
+                        </div>
+                        <button 
+                          type="button" 
+                          onClick={() => setPendingFiles(prev => prev.filter(f => f.id !== file.id))}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-red-500 rounded"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               <form onSubmit={sendMessage} className="relative flex items-center gap-1.5 p-2 sm:p-2.5">
                 <input
                   ref={fileInputRef}
                   type="file"
+                  multiple
                   className="hidden"
                   onChange={handleFileSelect}
                 />
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={uploading}
+                  disabled={uploadQueue.length > 0}
                   className="rounded-full p-2 text-slate-500 hover:bg-slate-100"
-                  title="Attach file"
+                  title="Attach files"
                 >
                   <Paperclip size={18} />
                 </button>
                 <VoiceMessageButton
-                  disabled={uploading}
+                  disabled={uploadQueue.length > 0}
                   onRecorded={handleVoiceRecorded}
                 />
                 <div className="relative flex-1">
@@ -838,7 +981,7 @@ export default function ChatPage() {
                 </div>
                 <button
                   type="submit"
-                  disabled={uploading}
+                  disabled={uploadQueue.length > 0}
                   className="rounded-full bg-[#3390ec] px-4 py-2 text-sm font-medium text-white hover:bg-[#2d7fd4] disabled:opacity-50"
                 >
                   Send

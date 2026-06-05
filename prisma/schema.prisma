@@ -60,6 +60,7 @@ model User {
   meetingParticipants MeetingParticipant[]
   callParticipants CallParticipant[]
   notifications      Notification[]
+  uploadedFiles      UploadedFile[]
 }
 
 model TicketBucket {
@@ -92,6 +93,7 @@ model Ticket {
   assignedTo User?         @relation("TicketAssignee", fields: [assignedToId], references: [id])
   comments   TicketComment[]
   deadlineHistory TicketDeadlineHistory[]
+  files           UploadedFile[]
 }
 
 model TicketDeadlineHistory {
@@ -115,6 +117,7 @@ model TicketComment {
 
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   author User   @relation(fields: [authorId], references: [id])
+  files  UploadedFile[]
 }
 
 model Conversation {
@@ -171,6 +174,7 @@ model Message {
   sender       User               @relation(fields: [senderId], references: [id])
   replyTo      Message?           @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
   replies      Message[]          @relation("MessageReplies")
+  files        UploadedFile[]
 }
 
 model Notification {
@@ -198,6 +202,7 @@ model Meeting {
 
   organizer    User                 @relation("MeetingOrganizer", fields: [organizerId], references: [id])
   participants MeetingParticipant[]
+  files        UploadedFile[]
 }
 
 model MeetingParticipant {
@@ -233,4 +238,30 @@ model CallParticipant {
   user        User        @relation(fields: [userId], references: [id])
 
   @@unique([callSessionId, userId])
+}
+
+model UploadedFile {
+  id             String         @id @default(cuid())
+  url            String         @unique
+  name           String
+  type           String
+  size           Int
+  filePath       String         // Safe local file name on disk
+  uploadedById   String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  uploadedBy     User           @relation(fields: [uploadedById], references: [id])
+
+  messageId      String?
+  message        Message?       @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  ticketId       String?
+  ticket         Ticket?        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  commentId      String?
+  comment        TicketComment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  meetingId      String?
+  meeting        Meeting?       @relation(fields: [meetingId], references: [id], onDelete: Cascade)
 }

@@ -10,6 +10,7 @@ const ticketSchema = z.object({
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
   assignedToId: z.string().optional(),
   deadline: z.string().datetime().optional(),
+  fileIds: z.array(z.string()).optional(),
 });
 
 export async function GET() {
@@ -63,6 +64,9 @@ export async function POST(request: NextRequest) {
         deadline: data.deadline ? new Date(data.deadline) : null,
         bucketId: defaultBucket?.id,
         position: bucketTicketCount,
+        files: data.fileIds ? {
+          connect: data.fileIds.map((id) => ({ id }))
+        } : undefined,
       },
       include: {
         createdBy: { select: { id: true, name: true, role: true } },

@@ -5,7 +5,7 @@ import { Mic, Square } from "lucide-react";
 
 interface VoiceMessageButtonProps {
   disabled?: boolean;
-  onRecorded: (file: { fileUrl: string; fileName: string; fileType: string }) => void;
+  onRecorded: (file: { id: string; fileUrl: string; fileName: string; fileType: string; size: number }) => void;
 }
 
 export function VoiceMessageButton({ disabled, onRecorded }: VoiceMessageButtonProps) {
@@ -39,9 +39,11 @@ export function VoiceMessageButton({ disabled, onRecorded }: VoiceMessageButtonP
         setUploading(false);
         if (res.ok) {
           onRecorded({
+            id: data.id,
             fileUrl: data.fileUrl,
             fileName: data.fileName,
             fileType: data.fileType || mimeType,
+            size: data.size || blob.size,
           });
         }
       };
