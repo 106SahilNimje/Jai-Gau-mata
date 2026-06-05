@@ -13,6 +13,7 @@ import { useSocketToken } from "@/hooks/useSocketToken";
 import { getInitials } from "@/lib/utils";
 import { ActiveCallBanner } from "@/components/ActiveCallBanner";
 import { useActiveCall } from "@/contexts/ActiveCallContext";
+import { useNotifications } from "@/components/NotificationProvider";
 import {
   ChatMessage,
   normalizeMessage,
@@ -55,9 +56,8 @@ function isMessageUnread(
 export default function ChatPage() {
   const token = useSocketToken();
   const { setActiveConversationId, setGroupPanelOpen } = useActiveChat();
-  const [conversations, setConversations] = useState<Conversation[]>(
-    () => readConversationsCache<Conversation>() ?? []
-  );
+  const { refresh: refreshNotifications } = useNotifications();
+  const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessageData[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -171,6 +171,13 @@ export default function ChatPage() {
   }, []);
 
   useEffect(() => {
+    const cached = readConversationsCache<Conversation>();
+    if (cached && cached.length > 0) {
+      setConversations(cached);
+    }
+  }, []);
+
+  useEffect(() => {
     fetch("/api/chat/bootstrap")
       .then((r) => r.json())
       .then((data) => {
@@ -252,6 +259,8 @@ export default function ChatPage() {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ markRead: true }),
+        }).then(() => {
+          refreshNotifications();
         }).catch(() => {});
       } else if (active && !msg.conversationId && !raw.conversationId) {
         void loadActiveMessages(active, currentTopic);
@@ -328,6 +337,7 @@ export default function ChatPage() {
             : c
         )
       );
+      refreshNotifications();
     });
 
     const url = new URL(window.location.href);

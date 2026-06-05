@@ -65,7 +65,7 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="p-8">
+    <div className="p-8 h-full overflow-y-auto">
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Manage Users</h1>
@@ -110,9 +110,13 @@ export default function AdminPage() {
           <select
             value={form.role}
             onChange={(e) => setForm({ ...form, role: e.target.value })}
-            className="px-3 py-2 border border-slate-200 rounded-lg"
+            className="px-3 py-2 border border-slate-200 rounded-lg bg-white"
           >
-            <option value="TEAMMATE">Teammate</option>
+            <option value="SUPER_ADMIN">Super Admin</option>
+            <option value="ADMIN">Admin</option>
+            <option value="MANAGER">Manager</option>
+            <option value="DEVELOPER">Developer</option>
+            <option value="SUPPORT_EXECUTIVE">Support Executive</option>
             <option value="CLIENT">Client</option>
           </select>
           <div className="md:col-span-2 flex gap-2">
@@ -165,7 +169,7 @@ export default function AdminPage() {
                   </span>
                 </td>
                 <td className="px-4 py-3">
-                  {user.role !== "ADMIN" && (
+                  {user.role !== "ADMIN" && user.role !== "SUPER_ADMIN" && (
                     <button
                       onClick={() => toggleActive(user)}
                       className="text-xs text-indigo-600 hover:underline"

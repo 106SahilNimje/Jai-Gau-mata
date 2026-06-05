@@ -9,11 +9,13 @@ import {
   LayoutDashboard,
   LogOut,
   MessageSquare,
+  Search,
   Ticket,
   Users,
 } from "lucide-react";
 import { cn, getInitials, roleLabels } from "@/lib/utils";
 import { disconnectSocket } from "@/lib/socket";
+import { useNotifications } from "@/components/NotificationProvider";
 
 interface User {
   id: string;
@@ -24,6 +26,7 @@ interface User {
 
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/dashboard/search", label: "Search", icon: Search },
   { href: "/dashboard/tickets", label: "Tickets", icon: Ticket },
   { href: "/dashboard/board", label: "Board", icon: Columns3 },
   { href: "/dashboard/chat", label: "Chat", icon: MessageSquare },
@@ -34,6 +37,10 @@ const navItems = [
 export default function Sidebar({ user }: { user: User }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { notifications } = useNotifications();
+
+  const unreadChatCount = notifications.filter((n) => n.type === "MESSAGE" && !n.read).length;
+  const unreadTicketCount = notifications.filter((n) => n.type === "TICKET" && !n.read).length;
 
   async function handleLogout() {
     disconnectSocket();
@@ -45,7 +52,7 @@ export default function Sidebar({ user }: { user: User }) {
   const adminNav = { href: "/dashboard/admin", label: "Manage Users", icon: Users };
 
   return (
-    <aside className="w-64 bg-indigo-950 text-white flex flex-col shrink-0">
+    <aside className="w-64 bg-indigo-950 text-white flex flex-col shrink-0 font-sans">
       <div className="p-5 border-b border-indigo-800">
         <div className="flex items-center gap-2">
           <div className="w-8 h-8 bg-indigo-500 rounded-lg flex items-center justify-center">
@@ -58,23 +65,37 @@ export default function Sidebar({ user }: { user: User }) {
       <nav className="flex-1 p-3 space-y-1">
         {navItems.map((item) => {
           const active = pathname === item.href || pathname.startsWith(item.href + "/");
+          const isChat = item.href === "/dashboard/chat";
+          const isTickets = item.href === "/dashboard/tickets";
           return (
             <Link
               key={item.href}
               href={item.href}
               className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors",
+                "flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-colors",
                 active
                   ? "bg-indigo-700 text-white"
                   : "text-indigo-200 hover:bg-indigo-900 hover:text-white"
               )}
             >
-              <item.icon size={18} />
-              {item.label}
+              <div className="flex items-center gap-3">
+                <item.icon size={18} />
+                {item.label}
+              </div>
+              {isChat && unreadChatCount > 0 && (
+                <span className="min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center animate-pulse shadow-sm">
+                  {unreadChatCount}
+                </span>
+              )}
+              {isTickets && unreadTicketCount > 0 && (
+                <span className="min-w-[18px] h-[18px] px-1 bg-indigo-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center animate-pulse shadow-sm">
+                  {unreadTicketCount}
+                </span>
+              )}
             </Link>
           );
         })}
-        {user.role === "ADMIN" && (
+        {(user.role === "ADMIN" || user.role === "SUPER_ADMIN") && (
           <Link
             href={adminNav.href}
             className={cn(

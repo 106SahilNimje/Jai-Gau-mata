@@ -57,6 +57,16 @@ export async function GET(
       where: { conversationId: id, userId: session.id },
       data: { lastReadAt: new Date() },
     });
+    // Mark matching notifications as read
+    await prisma.notification.updateMany({
+      where: {
+        userId: session.id,
+        type: "MESSAGE",
+        read: false,
+        link: { contains: `c=${id}` },
+      },
+      data: { read: true },
+    });
   }
 
   return NextResponse.json({ ...conversation, messages });
@@ -121,6 +131,16 @@ export async function PATCH(
       await prisma.conversationMember.updateMany({
         where: { conversationId: id, userId: session.id },
         data: { lastReadAt: new Date() },
+      });
+      // Mark matching notifications as read
+      await prisma.notification.updateMany({
+        where: {
+          userId: session.id,
+          type: "MESSAGE",
+          read: false,
+          link: { contains: `c=${id}` },
+        },
+        data: { read: true },
       });
     }
 

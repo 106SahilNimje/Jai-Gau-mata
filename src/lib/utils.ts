@@ -14,8 +14,11 @@ export function getInitials(name: string): string {
 }
 
 export const roleLabels: Record<string, string> = {
+  SUPER_ADMIN: "Super Admin",
   ADMIN: "Admin",
-  TEAMMATE: "Teammate",
+  MANAGER: "Manager",
+  DEVELOPER: "Developer",
+  SUPPORT_EXECUTIVE: "Support Executive",
   CLIENT: "Client",
 };
 

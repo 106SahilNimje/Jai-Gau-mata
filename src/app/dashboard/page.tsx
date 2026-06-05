@@ -63,7 +63,7 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="p-8">
+    <div className="p-8 h-full overflow-y-auto">
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-slate-900">
           Welcome back{user ? `, ${user.name.split(" ")[0]}` : ""}

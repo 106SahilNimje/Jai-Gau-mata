@@ -8,7 +8,7 @@ const createUserSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6),
   name: z.string().min(1),
-  role: z.enum(["TEAMMATE", "CLIENT"]),
+  role: z.enum(["SUPER_ADMIN", "ADMIN", "MANAGER", "DEVELOPER", "SUPPORT_EXECUTIVE", "TEAMMATE", "CLIENT"]),
 });
 
 export async function GET() {

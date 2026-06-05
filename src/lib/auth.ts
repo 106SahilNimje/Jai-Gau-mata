@@ -45,6 +45,6 @@ export async function requireSession(): Promise<SessionUser> {
 
 export async function requireAdmin(): Promise<SessionUser> {
   const session = await requireSession();
-  if (session.role !== "ADMIN") throw new Error("Forbidden");
+  if (session.role !== "ADMIN" && session.role !== "SUPER_ADMIN") throw new Error("Forbidden");
   return session;
 }
