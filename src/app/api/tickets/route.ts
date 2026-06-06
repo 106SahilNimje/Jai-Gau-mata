@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { z } from "zod";
 import { notifyUsers } from "@/lib/notify-api";
+import { getSocketIO } from "@/lib/io";
 
 const ticketSchema = z.object({
   title: z.string().min(1),
@@ -90,6 +91,11 @@ export async function POST(request: NextRequest) {
       body: `${session.name} created: ${ticket.title}`,
       link: `/dashboard/tickets/${ticket.id}`,
     });
+
+    const io = getSocketIO();
+    if (io) {
+      io.emit("ticket:created", ticket);
+    }
 
     return NextResponse.json(ticket, { status: 201 });
   } catch (err) {

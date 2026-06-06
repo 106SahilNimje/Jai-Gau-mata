@@ -4,6 +4,7 @@ import path from "path";
 import { getSession } from "@/lib/auth";
 import { isFileTypeSupported } from "@/lib/file-validation";
 import { prisma } from "@/lib/prisma";
+import { getSocketIO } from "@/lib/io";
 
 export async function POST(request: NextRequest) {
   const session = await getSession();
@@ -48,6 +49,19 @@ export async function POST(request: NextRequest) {
         uploadedById: session.id,
       }
     });
+
+    const io = getSocketIO();
+    if (io) {
+      io.emit("file:uploaded", {
+        id: uploadedFile.id,
+        url: uploadedFile.url,
+        name: uploadedFile.name,
+        type: uploadedFile.type,
+        size: uploadedFile.size,
+        uploadedById: uploadedFile.uploadedById,
+        createdAt: uploadedFile.createdAt,
+      });
+    }
 
     return NextResponse.json({
       id: uploadedFile.id,

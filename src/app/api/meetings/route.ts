@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { z } from "zod";
 import { notifyUsers } from "@/lib/notify-api";
+import { getSocketIO } from "@/lib/io";
 
 export async function GET(request: NextRequest) {
   const session = await getSession();
@@ -96,6 +97,11 @@ export async function POST(request: NextRequest) {
       body: `${session.name} invited you to "${meeting.title}"`,
       link: "/dashboard/calendar",
     });
+
+    const io = getSocketIO();
+    if (io) {
+      io.emit("meeting:scheduled", { ...meeting, meetingLink: roomId });
+    }
 
     return NextResponse.json(
       { ...meeting, meetingLink: roomId },

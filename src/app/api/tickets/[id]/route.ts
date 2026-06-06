@@ -6,6 +6,7 @@ import { z } from "zod";
 import { canUpdateTicket } from "@/lib/ticket-permissions";
 import { needsMissReason } from "@/lib/ticket-deadline";
 import { notifyUser } from "@/lib/notify-api";
+import { getSocketIO } from "@/lib/io";
 
 async function archiveCurrentDeadline(
   ticketId: string,
@@ -215,6 +216,11 @@ export async function PATCH(
         body: `"${updated.title}"${updated.deadline ? ` — deadline ${updated.deadline.toLocaleString()}` : ""}`,
         link: `/dashboard/tickets/${updated.id}`,
       });
+    }
+
+    const io = getSocketIO();
+    if (io) {
+      io.emit("ticket:updated", updated);
     }
 
     return NextResponse.json(updated);

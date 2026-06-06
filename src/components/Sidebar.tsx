@@ -67,7 +67,9 @@ export default function Sidebar({ user }: { user: User }) {
 
       <nav className="flex-1 p-3 space-y-1">
         {navItems.map((item) => {
-          const active = pathname === item.href || pathname.startsWith(item.href + "/");
+          const active = item.href === "/dashboard"
+            ? pathname === "/dashboard"
+            : pathname === item.href || pathname.startsWith(item.href + "/");
           const isChat = item.href === "/dashboard/chat";
           const isTickets = item.href === "/dashboard/tickets";
           return (
