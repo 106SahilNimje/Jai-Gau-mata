@@ -66,6 +66,8 @@ model User {
   notifications      Notification[]
   uploadedFiles      UploadedFile[]
   searchLogs         SearchLog[]
+  messageReceipts    MessageReceipt[]
+  readTicketComments TicketComment[] @relation("TicketCommentReader")
 }
 
 model TicketBucket {
@@ -119,9 +121,12 @@ model TicketComment {
   ticketId  String
   authorId  String
   createdAt DateTime @default(now())
+  readAt    DateTime?
+  readById  String?
 
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   author User   @relation(fields: [authorId], references: [id])
+  readBy User?  @relation("TicketCommentReader", fields: [readById], references: [id])
   files  UploadedFile[]
 }
 
@@ -188,6 +193,7 @@ model Message {
   replyTo      Message?           @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
   replies      Message[]          @relation("MessageReplies")
   files        UploadedFile[]
+  receipts     MessageReceipt[]
 
   @@index([conversationId, createdAt])
   @@index([createdAt])
@@ -325,5 +331,20 @@ model CallActivityLog {
   timestamp      DateTime @default(now())
 
   @@index([callSessionId])
+}
+
+model MessageReceipt {
+  id          String    @id @default(cuid())
+  messageId   String
+  userId      String    // the recipient
+  deliveredAt DateTime?
+  readAt      DateTime?
+
+  message     Message   @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([messageId])
+  @@index([userId])
 }
 

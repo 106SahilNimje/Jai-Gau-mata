@@ -6,6 +6,13 @@ import { getRoleTheme } from "@/lib/role-theme";
 import { getFileCategory, getFileSizeString } from "@/lib/file-validation";
 import { X, Download } from "lucide-react";
 
+export interface MessageReceiptData {
+  userId: string;
+  deliveredAt: string | null;
+  readAt: string | null;
+  user?: { id: string; name: string; role: string } | null;
+}
+
 export interface ChatMessageData {
   id: string;
   conversationId?: string;
@@ -30,6 +37,7 @@ export interface ChatMessageData {
   isDeleted?: boolean;
   deletedAt?: string | null;
   deletedBy?: string | null;
+  receipts?: MessageReceiptData[];
 }
 
 export function normalizeMessage(raw: ChatMessageData): ChatMessageData {
@@ -79,6 +87,7 @@ interface ChatMessageProps {
   onEdit?: (message: ChatMessageData) => void;
   onDelete?: (message: ChatMessageData) => void;
   currentUserRole?: string;
+  isGroup?: boolean;
 }
 
 export function ChatMessage({
@@ -90,12 +99,44 @@ export function ChatMessage({
   onEdit,
   onDelete,
   currentUserRole,
+  isGroup = false,
 }: ChatMessageProps) {
   const theme = getRoleTheme(message.sender.role);
   const time = formatTime(message.createdAt);
   
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [showInfoModal, setShowInfoModal] = useState(false);
+
+  const renderStatusTicks = () => {
+    if (!isOwn) return null;
+    const receipts = message.receipts || [];
+    if (receipts.length === 0) {
+      return <MessageStatusTicks status="sent" />;
+    }
+    const readCount = receipts.filter((r) => r.readAt).length;
+    const deliveredCount = receipts.filter((r) => r.deliveredAt).length;
+    
+    let status: "sent" | "delivered" | "read" = "sent";
+    if (readCount === receipts.length) {
+      status = "read";
+    } else if (deliveredCount > 0 || readCount > 0) {
+      status = "delivered";
+    }
+    
+    return (
+      <div 
+        className="flex items-center gap-0.5 cursor-pointer hover:opacity-85 select-none"
+        onClick={() => setShowInfoModal(true)}
+        title={isGroup ? `Read by ${readCount} of ${receipts.length} users. Click for details.` : `Click for status details.`}
+      >
+        {isGroup && readCount > 0 && (
+          <span className="text-[8px] font-bold mr-0.5 opacity-80">{readCount}</span>
+        )}
+        <MessageStatusTicks status={status} />
+      </div>
+    );
+  };
 
   // Fallback for single legacy attachments or new database relational attachments
   const attachments = message.files || (message.fileUrl ? [{
@@ -357,6 +398,7 @@ export function ChatMessage({
                     </span>
                   )}
                   <span>{time}</span>
+                  {renderStatusTicks()}
                 </div>
               </div>
             )}
@@ -397,6 +439,7 @@ export function ChatMessage({
                   </span>
                 )}
                 <span>{time}</span>
+                {renderStatusTicks()}
               </div>
             )}
           </div>
@@ -476,6 +519,92 @@ export function ChatMessage({
           />
         </div>
       )}
+
+      {showInfoModal && (
+        <div
+          className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 text-slate-800"
+          onClick={() => setShowInfoModal(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 flex flex-col max-h-[80vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+              <h3 className="text-base font-bold text-slate-900">
+                Message Status Details
+              </h3>
+              <button
+                type="button"
+                className="p-1 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-600"
+                onClick={() => setShowInfoModal(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            
+            <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+              <div>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Sent At</p>
+                <p className="text-sm text-slate-700">{new Date(message.createdAt).toLocaleString()}</p>
+              </div>
+
+              <div>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">Recipients Status</p>
+                {message.receipts && message.receipts.length > 0 ? (
+                  <div className="space-y-3">
+                    {message.receipts.map((r: any) => (
+                      <div key={r.userId} className="flex items-start justify-between border-b border-slate-50 pb-2">
+                        <div>
+                          <p className="text-sm font-semibold text-slate-800">{r.user?.name || "Recipient"}</p>
+                          <p className="text-xs text-slate-400">{r.user?.role || "CLIENT"}</p>
+                        </div>
+                        <div className="text-right text-[11px]">
+                          <p className="text-slate-500">
+                            Delivered: {r.deliveredAt ? new Date(r.deliveredAt).toLocaleString() : "Pending"}
+                          </p>
+                          <p className="text-slate-500">
+                            Read: {r.readAt ? new Date(r.readAt).toLocaleString() : "Unread"}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-slate-400 italic">No receipt records available</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+function MessageStatusTicks({
+  status,
+}: {
+  status: "sent" | "delivered" | "read";
+}) {
+  if (status === "read") {
+    return (
+      <svg className="w-3.5 h-3.5 text-blue-400 shrink-0 select-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M2 12l5.25 5 2.625-3" />
+        <path d="M8 12l5.25 5L22 7" />
+      </svg>
+    );
+  }
+  if (status === "delivered") {
+    return (
+      <svg className="w-3.5 h-3.5 text-slate-300 shrink-0 select-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M2 12l5.25 5 2.625-3" />
+        <path d="M8 12l5.25 5L22 7" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="w-3.5 h-3.5 text-slate-300/80 shrink-0 select-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 12l5 5L20 7" />
+    </svg>
   );
 }

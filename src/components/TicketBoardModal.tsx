@@ -34,6 +34,8 @@ interface TicketDetail {
     content: string;
     createdAt: string;
     author: { name: string };
+    readAt?: string | null;
+    readBy?: { name: string } | null;
     files?: { id: string; url: string; name: string; type: string; size: number }[];
   }[];
   files?: { id: string; url: string; name: string; type: string; size: number; uploadedById: string }[];
@@ -346,7 +348,20 @@ export function TicketBoardModal({
             <div className="space-y-3 mb-4 max-h-48 overflow-y-auto">
               {ticket.comments.map((c) => (
                 <div key={c.id} className="border-l-2 border-indigo-200 pl-3">
-                  <p className="text-xs font-medium">{c.author.name}</p>
+                  <div className="flex items-center gap-2 mb-1">
+                    <p className="text-xs font-medium">{c.author.name}</p>
+                    <span className="text-[10px] text-slate-400">
+                      {new Date(c.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                    {c.readAt && (
+                      <span
+                        className="text-[10px] text-slate-400 cursor-help"
+                        title={`Seen by ${c.readBy?.name || "User"} at ${new Date(c.readAt).toLocaleString()}`}
+                      >
+                        • Seen
+                      </span>
+                    )}
+                  </div>
                   <p className="text-sm text-slate-600">{c.content}</p>
                   
                   {/* Comment Attachments */}

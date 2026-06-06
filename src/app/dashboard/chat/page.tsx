@@ -102,9 +102,11 @@ export default function ChatPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messageCacheRef = useRef<Map<string, ChatMessageData[]>>(new Map());
   const prefetchInFlightRef = useRef(new Set<string>());
+  const conversationsRef = useRef<Conversation[]>([]);
 
   activeIdRef.current = activeId;
   activeTopicIdRef.current = activeTopicId;
+  conversationsRef.current = conversations;
 
   const activeConv = conversations.find((c) => c.id === activeId);
 
@@ -367,9 +369,93 @@ export default function ChatPage() {
       loadConversations();
     };
 
+    const onMessageDelivered = (data: { conversationId: string; userId: string; messageIds: string[]; deliveredAt: string }) => {
+      const active = activeIdRef.current;
+      if (active && data.conversationId === active) {
+        const currentConv = conversationsRef.current.find((c) => c.id === active);
+        const member = currentConv?.members.find((m) => m.userId === data.userId);
+        const userObj = member ? { id: member.user.id, name: member.user.name, role: member.user.role } : null;
+
+        setMessages((prev) =>
+          prev.map((msg) => {
+            if (data.messageIds.includes(msg.id)) {
+              const existingReceipts = msg.receipts || [];
+              const hasReceipt = existingReceipts.some((r) => r.userId === data.userId);
+              if (hasReceipt) {
+                return {
+                  ...msg,
+                  receipts: existingReceipts.map((r) =>
+                    r.userId === data.userId ? { ...r, deliveredAt: data.deliveredAt } : r
+                  ),
+                };
+              } else {
+                return {
+                  ...msg,
+                  receipts: [
+                    ...existingReceipts,
+                    {
+                      userId: data.userId,
+                      deliveredAt: data.deliveredAt,
+                      readAt: null,
+                      user: userObj,
+                    },
+                  ],
+                };
+              }
+            }
+            return msg;
+          })
+        );
+      }
+    };
+
+    const onMessageRead = (data: { conversationId: string; userId: string; readAt: string }) => {
+      const active = activeIdRef.current;
+      if (active && data.conversationId === active) {
+        const currentConv = conversationsRef.current.find((c) => c.id === active);
+        const member = currentConv?.members.find((m) => m.userId === data.userId);
+        const userObj = member ? { id: member.user.id, name: member.user.name, role: member.user.role } : null;
+
+        setMessages((prev) =>
+          prev.map((msg) => {
+            if (new Date(msg.createdAt) <= new Date(data.readAt)) {
+              const existingReceipts = msg.receipts || [];
+              const hasReceipt = existingReceipts.some((r) => r.userId === data.userId);
+              if (hasReceipt) {
+                return {
+                  ...msg,
+                  receipts: existingReceipts.map((r) =>
+                    r.userId === data.userId
+                      ? { ...r, readAt: data.readAt, deliveredAt: r.deliveredAt || data.readAt }
+                      : r
+                  ),
+                };
+              } else {
+                return {
+                  ...msg,
+                  receipts: [
+                    ...existingReceipts,
+                    {
+                      userId: data.userId,
+                      deliveredAt: data.readAt,
+                      readAt: data.readAt,
+                      user: userObj,
+                    },
+                  ],
+                };
+              }
+            }
+            return msg;
+          })
+        );
+      }
+    };
+
     socket.on("message:new", onMessageNew);
     socket.on("message:updated", onMessageUpdated);
     socket.on("message:deleted", onMessageDeleted);
+    socket.on("message:delivered", onMessageDelivered);
+    socket.on("message:read", onMessageRead);
     socket.on("conversation:updated", onConversationUpdated);
     socket.on("conversation:left", onConversationLeft);
     socket.on("typing:start", onTypingStart);
@@ -380,6 +466,8 @@ export default function ChatPage() {
       socket.off("message:new", onMessageNew);
       socket.off("message:updated", onMessageUpdated);
       socket.off("message:deleted", onMessageDeleted);
+      socket.off("message:delivered", onMessageDelivered);
+      socket.off("message:read", onMessageRead);
       socket.off("conversation:updated", onConversationUpdated);
       socket.off("conversation:left", onConversationLeft);
       socket.off("typing:start", onTypingStart);
@@ -1005,6 +1093,7 @@ export default function ChatPage() {
                       isOwn={isOwnMessage(msg, currentUser.id)}
                       isUnread={isMessageUnread(msg, currentUser.id, sessionReadStart)}
                       showSenderName={activeConv.type === "GROUP"}
+                      isGroup={activeConv.type === "GROUP"}
                       onReply={setReplyTo}
                       onEdit={isOwnMessage(msg, currentUser.id) && !msg.isDeleted ? (m) => {
                         setEditingMessage(m);

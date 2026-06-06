@@ -54,6 +54,13 @@ export async function GET(
         include: { sender: { select: { id: true, name: true } } },
       },
       files: true,
+      receipts: {
+        include: {
+          user: {
+            select: { id: true, name: true, role: true },
+          },
+        },
+      },
     },
     orderBy: { createdAt: "asc" },
     take: 200,
@@ -84,6 +91,8 @@ export async function GET(
       where: { conversationId: id, userId: session.id },
       data: { lastReadAt: new Date() },
     });
+    // Mark messages as read
+    await markConversationMessagesAsRead(id, session.id);
     // Mark matching notifications as read
     await prisma.notification.updateMany({
       where: {
@@ -160,6 +169,8 @@ export async function PATCH(
         where: { conversationId: id, userId: session.id },
         data: { lastReadAt: new Date() },
       });
+      // Mark messages as read
+      await markConversationMessagesAsRead(id, session.id);
       // Mark matching notifications as read
       await prisma.notification.updateMany({
         where: {
@@ -185,5 +196,66 @@ export async function PATCH(
     return NextResponse.json(updated);
   } catch {
     return NextResponse.json({ error: "Update failed" }, { status: 400 });
+  }
+}
+
+async function markConversationMessagesAsRead(conversationId: string, userId: string) {
+  const now = new Date();
+  const unreadMessages = await prisma.message.findMany({
+    where: {
+      conversationId,
+      senderId: { not: userId },
+      isDeleted: false,
+      OR: [
+        {
+          receipts: {
+            none: { userId },
+          },
+        },
+        {
+          receipts: {
+            some: {
+              userId,
+              readAt: null,
+            },
+          },
+        },
+      ],
+    },
+    select: { id: true },
+  });
+
+  if (unreadMessages.length > 0) {
+    await prisma.$transaction(
+      unreadMessages.map((msg) =>
+        prisma.messageReceipt.upsert({
+          where: {
+            messageId_userId: {
+              messageId: msg.id,
+              userId,
+            },
+          },
+          create: {
+            messageId: msg.id,
+            userId,
+            deliveredAt: now,
+            readAt: now,
+          },
+          update: {
+            deliveredAt: now,
+            readAt: now,
+          },
+        })
+      )
+    );
+
+    const io = getSocketIO();
+    if (io) {
+      io.to(`conversation:${conversationId}`).emit("message:read", {
+        conversationId,
+        userId,
+        readAt: now.toISOString(),
+      });
+    }
   }
 }

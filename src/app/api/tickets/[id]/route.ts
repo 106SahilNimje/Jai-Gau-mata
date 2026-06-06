@@ -52,6 +52,7 @@ export async function GET(
       comments: {
         include: {
           author: { select: { id: true, name: true, role: true } },
+          readBy: { select: { id: true, name: true, role: true } },
           files: true,
         },
         orderBy: { createdAt: "asc" },
@@ -69,6 +70,37 @@ export async function GET(
   if (!canViewTicket(session, ticket)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+
+  // Mark comments not written by the current user as read
+  const now = new Date();
+  await prisma.ticketComment.updateMany({
+    where: {
+      ticketId: id,
+      authorId: { not: session.id },
+      readAt: null,
+    },
+    data: {
+      readAt: now,
+      readById: session.id,
+    },
+  });
+
+  // Update in-memory ticket comments with read receipt details for response
+  ticket.comments = ticket.comments.map((comment) => {
+    if (comment.authorId !== session.id && !comment.readAt) {
+      return {
+        ...comment,
+        readAt: now,
+        readById: session.id,
+        readBy: {
+          id: session.id,
+          name: session.name,
+          role: session.role,
+        },
+      } as any;
+    }
+    return comment;
+  });
 
   return NextResponse.json(ticket);
 }

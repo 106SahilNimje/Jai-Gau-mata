@@ -60,8 +60,81 @@ export function initSocketServer(io: SocketIOServer) {
       for (const m of memberships) {
         socket.join(`conversation:${m.conversationId}`);
       }
+
+      // Bulk update delivery status for messages the user hasn't received yet
+      const unDeliveredMessages = await prisma.message.findMany({
+        where: {
+          conversation: {
+            members: {
+              some: { userId: user.id },
+            },
+          },
+          senderId: { not: user.id },
+          isDeleted: false,
+          OR: [
+            {
+              receipts: {
+                none: { userId: user.id },
+              },
+            },
+            {
+              receipts: {
+                some: {
+                  userId: user.id,
+                  deliveredAt: null,
+                },
+              },
+            },
+          ],
+        },
+        select: {
+          id: true,
+          conversationId: true,
+        },
+      });
+
+      if (unDeliveredMessages.length > 0) {
+        const now = new Date();
+        await prisma.$transaction(
+          unDeliveredMessages.map((msg) =>
+            prisma.messageReceipt.upsert({
+              where: {
+                messageId_userId: {
+                  messageId: msg.id,
+                  userId: user.id,
+                },
+              },
+              create: {
+                messageId: msg.id,
+                userId: user.id,
+                deliveredAt: now,
+              },
+              update: {
+                deliveredAt: now,
+              },
+            })
+          )
+        );
+
+        // Group by conversation and emit socket events
+        const conversationGrouped = new Map<string, string[]>();
+        for (const msg of unDeliveredMessages) {
+          const list = conversationGrouped.get(msg.conversationId) || [];
+          list.push(msg.id);
+          conversationGrouped.set(msg.conversationId, list);
+        }
+
+        for (const [convId, msgIds] of conversationGrouped.entries()) {
+          io.to(`conversation:${convId}`).emit("message:delivered", {
+            conversationId: convId,
+            userId: user.id,
+            messageIds: msgIds,
+            deliveredAt: now.toISOString(),
+          });
+        }
+      }
     } catch (err) {
-      console.error("Error fetching memberships on connection:", err);
+      console.error("Error doing bulk delivery updates on connection:", err);
     }
 
     // Broadcast user online status

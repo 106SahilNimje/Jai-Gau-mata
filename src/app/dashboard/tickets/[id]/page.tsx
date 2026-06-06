@@ -19,6 +19,8 @@ interface Comment {
   content: string;
   createdAt: string;
   author: { name: string; role: string };
+  readAt?: string | null;
+  readBy?: { id: string; name: string; role: string } | null;
   files?: { id: string; url: string; name: string; type: string; size: number }[];
 }
 
@@ -327,6 +329,14 @@ export default function TicketDetailPage() {
                 <span className="text-xs text-slate-400">
                   {new Date(c.createdAt).toLocaleString()}
                 </span>
+                {c.readAt && (
+                  <span
+                    className="text-xs text-slate-400 cursor-help"
+                    title={`Seen by ${c.readBy?.name || "User"} at ${new Date(c.readAt).toLocaleString()}`}
+                  >
+                    • Seen
+                  </span>
+                )}
               </div>
               <p className="text-sm text-slate-600">{c.content}</p>
               

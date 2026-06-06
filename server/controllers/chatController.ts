@@ -1,7 +1,7 @@
 import { Server as SocketIOServer, Socket } from "socket.io";
 import { prisma } from "../../src/lib/prisma";
 import { notifyMany } from "../../src/lib/notifications-server";
-import { SocketUser } from "../socket/state";
+import { SocketUser, onlineUsers } from "../socket/state";
 
 export async function handleJoinConversation(socket: Socket, conversationId: string) {
   socket.join(`conversation:${conversationId}`);
@@ -69,22 +69,43 @@ export async function handleSendMessage(
       },
     });
 
+    const members = await prisma.conversationMember.findMany({
+      where: {
+        conversationId: data.conversationId,
+        userId: { not: user.id },
+      },
+    });
+
+    const now = new Date();
+    const receiptRecords = members.map((m) => {
+      const isOnline = onlineUsers.has(m.userId);
+      return {
+        messageId: message.id,
+        userId: m.userId,
+        deliveredAt: isOnline ? now : null,
+      };
+    });
+
+    if (receiptRecords.length > 0) {
+      await prisma.messageReceipt.createMany({
+        data: receiptRecords,
+      });
+    }
+
     await prisma.conversation.update({
       where: { id: data.conversationId },
-      data: { updatedAt: new Date() },
+      data: { updatedAt: now },
     });
 
     io.to(`conversation:${data.conversationId}`).emit("message:new", {
       ...message,
       conversationId: data.conversationId,
       topicId: message.topicId ?? null,
-    });
-
-    const members = await prisma.conversationMember.findMany({
-      where: {
-        conversationId: data.conversationId,
-        userId: { not: user.id },
-      },
+      receipts: receiptRecords.map((r) => ({
+        userId: r.userId,
+        deliveredAt: r.deliveredAt ? r.deliveredAt.toISOString() : null,
+        readAt: null,
+      })),
     });
 
     await notifyMany(
