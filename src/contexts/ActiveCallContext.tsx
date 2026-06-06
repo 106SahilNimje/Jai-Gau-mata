@@ -16,6 +16,7 @@ import { CallOverlay } from "@/components/CallOverlay";
 export interface CallParticipant {
   id: string;
   name: string;
+  role?: string;
 }
 
 export interface CallSession {
@@ -84,7 +85,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     fetch("/api/auth/me")
       .then((r) => r.json())
       .then((d) => {
-        if (d.user) setCurrentUser({ id: d.user.id, name: d.user.name });
+        if (d.user) setCurrentUser({ id: d.user.id, name: d.user.name, role: d.user.role });
       });
   }, []);
 

@@ -6,6 +6,7 @@ import {
   Calendar,
   Columns3,
   FileText,
+  History,
   LayoutDashboard,
   LogOut,
   MessageSquare,
@@ -32,7 +33,9 @@ const navItems = [
   { href: "/dashboard/chat", label: "Chat", icon: MessageSquare },
   { href: "/dashboard/calendar", label: "Calendar", icon: Calendar },
   { href: "/dashboard/files", label: "Files", icon: FileText },
+  { href: "/dashboard/logs", label: "Call History", icon: History },
 ];
+
 
 export default function Sidebar({ user }: { user: User }) {
   const pathname = usePathname();

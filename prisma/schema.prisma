@@ -291,3 +291,16 @@ model SearchLog {
   @@index([createdAt])
   @@index([userId])
 }
+
+model CallActivityLog {
+  id             String   @id @default(cuid())
+  callSessionId  String
+  userId         String
+  userName       String
+  activityType   String   // SCREEN_SHARE_STARTED, SCREEN_SHARE_STOPPED, PRESENTER_CHANGED, PERMISSION_CHANGED
+  details        String?  // JSON string
+  timestamp      DateTime @default(now())
+
+  @@index([callSessionId])
+}
+

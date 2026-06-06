@@ -579,7 +579,7 @@ export default function SearchDashboardPage() {
                     <AlertCircle size={48} className="text-slate-300 mb-3" />
                     <h4 className="font-bold text-slate-700 text-lg">No Results Found</h4>
                     <p className="text-slate-400 text-sm mt-1 max-w-sm">
-                      We couldn't find anything matching your search. Try adjusting your search query or filters.
+                      We couldn&apos;t find anything matching your search. Try adjusting your search query or filters.
                     </p>
                   </div>
                 )}

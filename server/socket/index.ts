@@ -21,6 +21,11 @@ import {
   handleEndCall,
   handleCancelCall,
   removeUserFromAllCallRooms,
+  handleStartScreenShare,
+  handleStopScreenShare,
+  handleRequestPresenterControl,
+  handleTransferPresenterRights,
+  handleSetScreenSharingAllowed,
 } from "../controllers/callController";
 
 const JWT_SECRET = new TextEncoder().encode(
@@ -122,6 +127,26 @@ export function initSocketServer(io: SocketIOServer) {
 
     socket.on("call:cancel", (data) => {
       handleCancelCall(io, data.roomId, data.targetUserIds);
+    });
+
+    socket.on("call:start-screen-share", (data) => {
+      void handleStartScreenShare(io, socket, data);
+    });
+
+    socket.on("call:stop-screen-share", (data) => {
+      void handleStopScreenShare(io, socket, data);
+    });
+
+    socket.on("call:request-presenter-control", (data) => {
+      handleRequestPresenterControl(io, socket, data);
+    });
+
+    socket.on("call:transfer-presenter-rights", (data) => {
+      void handleTransferPresenterRights(io, socket, data);
+    });
+
+    socket.on("call:set-screen-sharing-allowed", (data) => {
+      void handleSetScreenSharingAllowed(io, socket, data);
     });
 
     // --- Disconnect handler ---
