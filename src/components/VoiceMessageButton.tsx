@@ -45,6 +45,8 @@ export function VoiceMessageButton({ disabled, onRecorded }: VoiceMessageButtonP
             fileType: data.fileType || mimeType,
             size: data.size || blob.size,
           });
+        } else {
+          alert(`Voice upload failed: ${data.error || "Unknown error"}`);
         }
       };
       mediaRecorderRef.current = recorder;

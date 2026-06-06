@@ -24,6 +24,12 @@ export interface ChatMessageData {
   fileName?: string | null;
   fileType?: string | null;
   files?: { id: string; url: string; name: string; type: string; size: number }[];
+  isEdited?: boolean;
+  editedAt?: string | null;
+  editHistory?: string | null;
+  isDeleted?: boolean;
+  deletedAt?: string | null;
+  deletedBy?: string | null;
 }
 
 export function normalizeMessage(raw: ChatMessageData): ChatMessageData {
@@ -70,6 +76,9 @@ interface ChatMessageProps {
   isUnread?: boolean;
   showSenderName?: boolean;
   onReply?: (message: ChatMessageData) => void;
+  onEdit?: (message: ChatMessageData) => void;
+  onDelete?: (message: ChatMessageData) => void;
+  currentUserRole?: string;
 }
 
 export function ChatMessage({
@@ -78,11 +87,15 @@ export function ChatMessage({
   isUnread = false,
   showSenderName,
   onReply,
+  onEdit,
+  onDelete,
+  currentUserRole,
 }: ChatMessageProps) {
   const theme = getRoleTheme(message.sender.role);
   const time = formatTime(message.createdAt);
   
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
 
   // Fallback for single legacy attachments or new database relational attachments
   const attachments = message.files || (message.fileUrl ? [{
@@ -95,6 +108,59 @@ export function ChatMessage({
 
   const hasAttachments = attachments.length > 0;
   const hasText = message.content && !(!message.content.trim() && hasAttachments);
+
+  // 1. Soft delete layout
+  if (message.isDeleted) {
+    return (
+      <div
+        className={cn(
+          "group flex w-full",
+          isOwn ? "justify-end pl-10" : "justify-start pr-10"
+        )}
+      >
+        <div
+          className={cn(
+            "flex max-w-[min(72%,22rem)] items-end gap-1.5",
+            isOwn ? "flex-row-reverse" : "flex-row"
+          )}
+        >
+          {!isOwn && (
+            <div
+              className={cn(
+                "mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
+                theme.avatarBg
+              )}
+              title={theme.label}
+            >
+              {getInitials(message.sender.name)}
+            </div>
+          )}
+
+          <div className="min-w-0">
+            {!isOwn && showSenderName && (
+              <p className={cn("mb-0.5 px-1 text-[11px] font-semibold leading-none", theme.accent)}>
+                {message.sender.name}
+              </p>
+            )}
+
+            <div
+              className={cn(
+                "relative text-sm leading-snug shadow-[0_1px_0.5px_rgba(0,0,0,0.06)] rounded-2xl px-2.5 py-1.5 italic text-slate-400 bg-slate-100",
+                isOwn ? "rounded-br-sm" : "rounded-bl-sm"
+              )}
+            >
+              This message was deleted
+              <span className="ml-2 inline-block text-[9px] text-slate-400 tabular-nums">
+                {time}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const parsedHistory = message.editHistory ? JSON.parse(message.editHistory) : [];
 
   return (
     <div
@@ -230,12 +296,12 @@ export function ChatMessage({
             )}
 
             {(hasText || !message.fileUrl) && (
-              <p className="break-words whitespace-pre-wrap">
-                {hasText ? message.content : null}
-                <span
+              <div className="break-words whitespace-pre-wrap flex flex-col gap-0.5">
+                <p>{hasText ? message.content : null}</p>
+                <div
                   className={cn(
-                    "ml-2 inline-flex translate-y-px items-center gap-1.5 align-bottom text-[10px] leading-none tabular-nums select-none",
-                    isOwn ? "text-white/55" : "text-slate-400"
+                    "flex items-center gap-1.5 justify-end text-[9px] leading-none tabular-nums select-none mt-1",
+                    isOwn ? "text-white/60" : "text-slate-400"
                   )}
                 >
                   {onReply && (
@@ -244,30 +310,139 @@ export function ChatMessage({
                       onClick={() => onReply(message)}
                       className={cn(
                         "font-medium opacity-0 transition-opacity group-hover:opacity-100",
-                        isOwn ? "text-white/70 hover:text-white" : "text-slate-400 hover:text-slate-600"
+                        isOwn ? "text-white/80 hover:text-white" : "text-slate-500 hover:text-slate-700"
                       )}
                     >
                       Reply
                     </button>
                   )}
-                  {time}
-                </span>
-              </p>
+                  {onEdit && (
+                    <button
+                      type="button"
+                      onClick={() => onEdit(message)}
+                      className={cn(
+                        "font-medium opacity-0 transition-opacity group-hover:opacity-100",
+                        isOwn ? "text-white/80 hover:text-white" : "text-slate-500 hover:text-slate-700"
+                      )}
+                    >
+                      Edit
+                    </button>
+                  )}
+                  {onDelete && (
+                    <button
+                      type="button"
+                      onClick={() => onDelete(message)}
+                      className={cn(
+                        "font-medium opacity-0 transition-opacity group-hover:opacity-100 text-red-400 hover:text-red-500"
+                      )}
+                    >
+                      Delete
+                    </button>
+                  )}
+                  {parsedHistory.length > 0 && (currentUserRole === "ADMIN" || currentUserRole === "SUPER_ADMIN" || currentUserRole === "MANAGER") && (
+                    <button
+                      type="button"
+                      onClick={() => setShowHistoryModal(true)}
+                      className={cn(
+                        "font-medium opacity-0 transition-opacity group-hover:opacity-100",
+                        isOwn ? "text-white/80 hover:text-white" : "text-slate-500 hover:text-slate-700"
+                      )}
+                    >
+                      History
+                    </button>
+                  )}
+                  {message.isEdited && (
+                    <span className="italic text-[8px] font-semibold opacity-70" title={`Edited at ${new Date(message.editedAt || "").toLocaleString()}`}>
+                      (Edited)
+                    </span>
+                  )}
+                  <span>{time}</span>
+                </div>
+              </div>
             )}
 
             {!hasText && hasAttachments && (
-              <span
+              <div
                 className={cn(
-                  "mt-0.5 flex justify-end text-[10px] tabular-nums",
-                  isOwn ? "text-white/55" : "text-slate-400"
+                  "mt-1 flex items-center gap-1.5 justify-end text-[9px] tabular-nums select-none",
+                  isOwn ? "text-white/60" : "text-slate-400"
                 )}
               >
-                {time}
-              </span>
+                {onReply && (
+                  <button
+                    type="button"
+                    onClick={() => onReply(message)}
+                    className={cn(
+                      "font-medium opacity-0 transition-opacity group-hover:opacity-100",
+                      isOwn ? "text-white/80 hover:text-white" : "text-slate-500 hover:text-slate-700"
+                    )}
+                  >
+                    Reply
+                  </button>
+                )}
+                {onDelete && (
+                  <button
+                    type="button"
+                    onClick={() => onDelete(message)}
+                    className={cn(
+                      "font-medium opacity-0 transition-opacity group-hover:opacity-100 text-red-400 hover:text-red-500"
+                    )}
+                  >
+                    Delete
+                  </button>
+                )}
+                {message.isEdited && (
+                  <span className="italic text-[8px] font-semibold opacity-70" title={`Edited at ${new Date(message.editedAt || "").toLocaleString()}`}>
+                    (Edited)
+                  </span>
+                )}
+                <span>{time}</span>
+              </div>
             )}
           </div>
         </div>
       </div>
+
+      {showHistoryModal && (
+        <div
+          className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 text-slate-800"
+          onClick={() => setShowHistoryModal(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 flex flex-col max-h-[80vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+              <h3 className="text-base font-bold text-slate-900">
+                Message Edit History
+              </h3>
+              <button
+                type="button"
+                className="p-1 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-600"
+                onClick={() => setShowHistoryModal(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            
+            <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+              <div className="p-3 bg-slate-50 border border-slate-100 rounded-xl">
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Current Version</p>
+                <p className="text-sm text-slate-700 whitespace-pre-wrap">{message.content}</p>
+              </div>
+
+              {parsedHistory.slice().reverse().map((h: any, idx: number) => (
+                <div key={idx} className="p-3 bg-white border border-slate-200/80 rounded-xl relative">
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                    Version {parsedHistory.length - idx} (Edited {formatTime(h.editedAt)})
+                  </p>
+                  <p className="text-sm text-slate-700 whitespace-pre-wrap">{h.content}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Lightbox Modal */}
       {lightboxUrl && (

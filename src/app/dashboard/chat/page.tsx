@@ -10,7 +10,7 @@ import { VoiceMessageButton } from "@/components/VoiceMessageButton";
 import { getFileSizeString } from "@/lib/file-validation";
 import { getSocket } from "@/lib/socket";
 import { useSocketToken } from "@/hooks/useSocketToken";
-import { getInitials } from "@/lib/utils";
+import { cn, getInitials } from "@/lib/utils";
 import { ActiveCallBanner } from "@/components/ActiveCallBanner";
 import { useActiveCall } from "@/contexts/ActiveCallContext";
 import { useNotifications } from "@/components/NotificationProvider";
@@ -71,6 +71,11 @@ export default function ChatPage() {
   const [typing, setTyping] = useState<string | null>(null);
   const { startCall: beginCall } = useActiveCall();
   const [replyTo, setReplyTo] = useState<ChatMessageData | null>(null);
+  const [editingMessage, setEditingMessage] = useState<ChatMessageData | null>(null);
+  const [deletingMessage, setDeletingMessage] = useState<ChatMessageData | null>(null);
+  const [deleteOption, setDeleteOption] = useState<"me" | "everyone">("me");
+  const [deleteFiles, setDeleteFiles] = useState(false);
+  const [deleteLoading, setDeleteLoading] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<{
     id: string;
     fileUrl: string;
@@ -292,7 +297,79 @@ export default function ChatPage() {
       });
     };
 
+    const onMessageUpdated = (updatedMsg: ChatMessageData) => {
+      const active = activeIdRef.current;
+      const convId = updatedMsg.conversationId;
+      const currentTopic = activeTopicIdRef.current;
+      const msgTopic = updatedMsg.topicId ?? null;
+
+      if (active && convId === active && msgTopic === currentTopic) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === updatedMsg.id ? normalizeMessage(updatedMsg) : m))
+        );
+        const key = messageCacheKey(active, currentTopic);
+        const cached = messageCacheRef.current.get(key);
+        if (cached) {
+          messageCacheRef.current.set(
+            key,
+            cached.map((m) => (m.id === updatedMsg.id ? normalizeMessage(updatedMsg) : m))
+          );
+        }
+      }
+      loadConversations();
+    };
+
+    const onMessageDeleted = (deletedInfo: { id: string; conversationId: string; topicId?: string | null }) => {
+      const active = activeIdRef.current;
+      const convId = deletedInfo.conversationId;
+      const currentTopic = activeTopicIdRef.current;
+      const msgTopic = deletedInfo.topicId ?? null;
+
+      if (active && convId === active && msgTopic === currentTopic) {
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id === deletedInfo.id) {
+              return {
+                ...m,
+                content: "This message was deleted",
+                isDeleted: true,
+                fileUrl: null,
+                fileName: null,
+                fileType: null,
+                files: [],
+              };
+            }
+            return m;
+          })
+        );
+        const key = messageCacheKey(active, currentTopic);
+        const cached = messageCacheRef.current.get(key);
+        if (cached) {
+          messageCacheRef.current.set(
+            key,
+            cached.map((m) => {
+              if (m.id === deletedInfo.id) {
+                return {
+                  ...m,
+                  content: "This message was deleted",
+                  isDeleted: true,
+                  fileUrl: null,
+                  fileName: null,
+                  fileType: null,
+                  files: [],
+                };
+              }
+              return m;
+            })
+          );
+        }
+      }
+      loadConversations();
+    };
+
     socket.on("message:new", onMessageNew);
+    socket.on("message:updated", onMessageUpdated);
+    socket.on("message:deleted", onMessageDeleted);
     socket.on("conversation:updated", onConversationUpdated);
     socket.on("conversation:left", onConversationLeft);
     socket.on("typing:start", onTypingStart);
@@ -301,6 +378,8 @@ export default function ChatPage() {
 
     return () => {
       socket.off("message:new", onMessageNew);
+      socket.off("message:updated", onMessageUpdated);
+      socket.off("message:deleted", onMessageDeleted);
       socket.off("conversation:updated", onConversationUpdated);
       socket.off("conversation:left", onConversationLeft);
       socket.off("typing:start", onTypingStart);
@@ -586,9 +665,32 @@ export default function ChatPage() {
     socketRef.current?.emit("message:send", payload);
   }
 
-  function sendMessage(e: React.FormEvent) {
+  async function sendMessage(e: React.FormEvent) {
     e.preventDefault();
-    if ((!input.trim() && pendingFiles.length === 0) || !activeId || !currentUser) return;
+    if (!activeId || !currentUser) return;
+
+    if (editingMessage) {
+      if (!input.trim()) return;
+      try {
+        const res = await fetch(`/api/messages/${editingMessage.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: input.trim() }),
+        });
+        if (res.ok) {
+          setInput("");
+          setEditingMessage(null);
+        } else {
+          const data = await res.json();
+          alert(data.error || "Failed to edit message");
+        }
+      } catch (err) {
+        console.error("Edit failed", err);
+      }
+      return;
+    }
+
+    if (!input.trim() && pendingFiles.length === 0) return;
 
     sendMessagePayload(input, pendingFiles, replyTo);
     setInput("");
@@ -596,6 +698,45 @@ export default function ChatPage() {
     setPendingFiles([]);
     setShowEmojiPicker(false);
     socketRef.current?.emit("typing:stop", activeId);
+  }
+
+  async function handleDeleteMessage() {
+    if (!deletingMessage) return;
+    setDeleteLoading(true);
+    try {
+      const res = await fetch(`/api/messages/${deletingMessage.id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deleteOption,
+          deleteFiles: deleteFiles,
+        }),
+      });
+
+      if (res.ok) {
+        if (deleteOption === "me") {
+          setMessages((prev) => prev.filter((m) => m.id !== deletingMessage.id));
+          const key = messageCacheKey(activeId!, activeTopicId);
+          const cached = messageCacheRef.current.get(key);
+          if (cached) {
+            messageCacheRef.current.set(
+              key,
+              cached.filter((m) => m.id !== deletingMessage.id)
+            );
+          }
+        }
+        setDeletingMessage(null);
+        setDeleteOption("me");
+        setDeleteFiles(false);
+      } else {
+        const data = await res.json();
+        alert(data.error || "Failed to delete message");
+      }
+    } catch (err) {
+      console.error("Delete failed", err);
+    } finally {
+      setDeleteLoading(false);
+    }
   }
 
   function handleVoiceRecorded(file: { id: string; fileUrl: string; fileName: string; fileType: string; size: number }) {
@@ -865,6 +1006,15 @@ export default function ChatPage() {
                       isUnread={isMessageUnread(msg, currentUser.id, sessionReadStart)}
                       showSenderName={activeConv.type === "GROUP"}
                       onReply={setReplyTo}
+                      onEdit={isOwnMessage(msg, currentUser.id) && !msg.isDeleted ? (m) => {
+                        setEditingMessage(m);
+                        setInput(m.content);
+                      } : undefined}
+                      onDelete={(!msg.isDeleted && (isOwnMessage(msg, currentUser.id) || currentUser.role === "ADMIN" || currentUser.role === "SUPER_ADMIN")) ? (m) => {
+                        setDeletingMessage(m);
+                        setDeleteOption(isOwnMessage(msg, currentUser.id) ? "me" : "everyone");
+                      } : undefined}
+                      currentUserRole={currentUser.role}
                     />
                   ))}
                 {currentUser && messagesLoading && messages.length === 0 && (
@@ -888,6 +1038,16 @@ export default function ChatPage() {
                     {replyTo.content.slice(0, 60)}
                   </div>
                   <button type="button" onClick={() => setReplyTo(null)}>
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
+              {editingMessage && (
+                <div className="px-4 pt-3 flex items-center justify-between bg-slate-50 border-b border-slate-100">
+                  <div className="text-xs text-slate-600">
+                    Editing message: <strong>{editingMessage.content.slice(0, 60)}</strong>
+                  </div>
+                  <button type="button" onClick={() => { setEditingMessage(null); setInput(""); }}>
                     <X size={14} />
                   </button>
                 </div>
@@ -1034,6 +1194,107 @@ export default function ChatPage() {
         )}
         </div>
       </div>
+
+      {deletingMessage && currentUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-100">
+            <h3 className="text-lg font-bold text-slate-900 mb-2">Delete Message</h3>
+            <p className="text-sm text-slate-500 mb-4">
+              Are you sure you want to delete this message?
+            </p>
+
+            <div className="space-y-3 mb-5">
+              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-100 hover:bg-slate-50 cursor-pointer select-none">
+                <input
+                  type="radio"
+                  name="deleteOption"
+                  checked={deleteOption === "me"}
+                  onChange={() => setDeleteOption("me")}
+                  className="text-indigo-600 focus:ring-indigo-500"
+                />
+                <div className="text-left">
+                  <p className="text-xs font-semibold text-slate-800">Delete for me</p>
+                  <p className="text-[10px] text-slate-400">Remove this message from your screen</p>
+                </div>
+              </label>
+
+              {(() => {
+                const isAuthor = deletingMessage.senderId === currentUser.id;
+                const isUserAdmin = currentUser.role === "ADMIN" || currentUser.role === "SUPER_ADMIN";
+                const isWithinWindow = Date.now() - new Date(deletingMessage.createdAt).getTime() <= 15 * 60 * 1000;
+                const canDeleteEveryone = isUserAdmin || (isAuthor && isWithinWindow);
+                
+                return (
+                  <div>
+                    <label className={cn(
+                      "flex items-center gap-2.5 p-3 rounded-xl border border-slate-100 select-none",
+                      canDeleteEveryone ? "hover:bg-slate-50 cursor-pointer" : "opacity-55 cursor-not-allowed"
+                    )}>
+                      <input
+                        type="radio"
+                        name="deleteOption"
+                        disabled={!canDeleteEveryone}
+                        checked={deleteOption === "everyone"}
+                        onChange={() => setDeleteOption("everyone")}
+                        className="text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
+                      />
+                      <div className="text-left">
+                        <p className="text-xs font-semibold text-slate-800">Delete for everyone</p>
+                        <p className="text-[10px] text-slate-400">
+                          {isUserAdmin ? "Moderator/Admin forced deletion" : "Soft delete for all participants"}
+                        </p>
+                      </div>
+                    </label>
+                    {!canDeleteEveryone && (
+                      <p className="text-[9px] text-amber-600 mt-1 pl-2 font-medium">
+                        The 15-minute deletion window has expired.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {deleteOption === "everyone" && (deletingMessage.fileUrl || (deletingMessage.files && deletingMessage.files.length > 0)) && (
+                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-red-50/50 border border-red-100 hover:bg-red-50 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={deleteFiles}
+                    onChange={(e) => setDeleteFiles(e.target.checked)}
+                    className="rounded text-red-600 focus:ring-red-500"
+                  />
+                  <div className="text-left">
+                    <p className="text-xs font-semibold text-red-800">Delete files from storage</p>
+                    <p className="text-[10px] text-red-400">Permanently delete attached files from disk</p>
+                  </div>
+                </label>
+              )}
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleDeleteMessage}
+                disabled={deleteLoading}
+                className="flex-1 py-2 bg-red-600 text-white rounded-lg text-sm font-semibold hover:bg-red-700 disabled:opacity-50"
+              >
+                {deleteLoading ? "Deleting..." : "Delete"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeletingMessage(null);
+                  setDeleteOption("me");
+                  setDeleteFiles(false);
+                }}
+                disabled={deleteLoading}
+                className="flex-1 py-2 border border-slate-200 rounded-lg text-sm font-semibold hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

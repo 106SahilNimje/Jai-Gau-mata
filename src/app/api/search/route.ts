@@ -34,7 +34,18 @@ export async function GET(request: NextRequest) {
     const messageWhere: Prisma.MessageWhereInput[] = [
       permissions.messagesFilter,
       q ? { content: { contains: q } } : {},
+      {
+        OR: [
+          { deletedForUsers: null },
+          { NOT: { deletedForUsers: { contains: `,${session.id},` } } }
+        ]
+      },
     ];
+
+    const isUserAdmin = session.role === "ADMIN" || session.role === "SUPER_ADMIN";
+    if (!isUserAdmin) {
+      messageWhere.push({ isDeleted: false });
+    }
 
     if (filterSender) {
       messageWhere.push({ senderId: filterSender });

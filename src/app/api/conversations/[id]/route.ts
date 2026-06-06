@@ -31,7 +31,7 @@ export async function GET(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const messageWhere: { conversationId: string; topicId?: string | null } = {
+  const messageWhere: any = {
     conversationId: id,
   };
   if (topicId === "general") {
@@ -40,6 +40,12 @@ export async function GET(
     messageWhere.topicId = topicId;
   }
 
+  // Filter out messages that the user deleted for themselves
+  messageWhere.OR = [
+    { deletedForUsers: null },
+    { NOT: { deletedForUsers: { contains: `,${session.id},` } } },
+  ];
+
   const messages = await prisma.message.findMany({
     where: messageWhere,
     include: {
@@ -47,9 +53,30 @@ export async function GET(
       replyTo: {
         include: { sender: { select: { id: true, name: true } } },
       },
+      files: true,
     },
     orderBy: { createdAt: "asc" },
     take: 200,
+  });
+
+  const canViewEditHistory =
+    session.role === "SUPER_ADMIN" ||
+    session.role === "ADMIN" ||
+    session.role === "MANAGER";
+
+  const mappedMessages = messages.map((m) => {
+    const processed = { ...m };
+    if (processed.isDeleted) {
+      processed.content = "This message was deleted";
+      processed.fileUrl = null;
+      processed.fileName = null;
+      processed.fileType = null;
+      processed.files = [];
+    }
+    if (!canViewEditHistory) {
+      delete (processed as any).editHistory;
+    }
+    return processed;
   });
 
   if (isMember) {
@@ -69,7 +96,7 @@ export async function GET(
     });
   }
 
-  return NextResponse.json({ ...conversation, messages });
+  return NextResponse.json({ ...conversation, messages: mappedMessages });
 }
 
 const patchSchema = z.object({
@@ -106,7 +133,8 @@ export async function PATCH(
   if (!conversation) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const isMember = conversation.members.some((m) => m.userId === session.id);
-  if (!isMember) {
+  const isUserAdmin = session.role === "ADMIN" || session.role === "SUPER_ADMIN";
+  if (!isMember && !isUserAdmin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

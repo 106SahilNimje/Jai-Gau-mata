@@ -42,17 +42,16 @@ export function isFileTypeSupported(mimeType: string, fileName: string): boolean
   if (dotIndex === -1) return false;
   const ext = cleanName.slice(dotIndex);
   
-  // Check if extension is in the supported list
-  if (!SUPPORTED_EXTENSIONS.includes(ext)) {
-    return false;
-  }
-
-  // Validate MIME type
   const cleanMime = mimeType.toLowerCase();
   
   // Audio files (voice messages) are also supported natively in chat
   if (cleanMime.startsWith("audio/") || ext === ".webm" || ext === ".m4a" || ext === ".wav" || ext === ".mp3") {
     return true;
+  }
+
+  // Check if extension is in the supported list
+  if (!SUPPORTED_EXTENSIONS.includes(ext)) {
+    return false;
   }
 
   const expectedMimes = EXTENSION_MIME_MAP[ext];
