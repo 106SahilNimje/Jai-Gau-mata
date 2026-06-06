@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { createToken } from "@/lib/auth";
 import { z } from "zod";
+import { logActivity } from "@/lib/audit-logger";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -16,11 +17,26 @@ export async function POST(request: NextRequest) {
 
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user || !user.isActive) {
+      await logActivity({
+        actionType: "FAILED_LOGIN_ATTEMPT",
+        moduleName: "SECURITY",
+        description: `Failed login attempt for email: ${email} (User not found or inactive)`,
+        req: request,
+      });
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
     }
 
     const valid = await bcrypt.compare(password, user.password);
     if (!valid) {
+      await logActivity({
+        userId: user.id,
+        userName: user.name,
+        userRole: user.role,
+        actionType: "FAILED_LOGIN_ATTEMPT",
+        moduleName: "SECURITY",
+        description: `Failed login attempt for email: ${email} (Incorrect password)`,
+        req: request,
+      });
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
     }
 
@@ -29,6 +45,16 @@ export async function POST(request: NextRequest) {
       email: user.email,
       name: user.name,
       role: user.role,
+    });
+
+    await logActivity({
+      userId: user.id,
+      userName: user.name,
+      userRole: user.role,
+      actionType: "USER_LOGIN",
+      moduleName: "AUTH",
+      description: `User ${user.name} logged in successfully`,
+      req: request,
     });
 
     const response = NextResponse.json({

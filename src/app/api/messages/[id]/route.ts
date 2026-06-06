@@ -5,6 +5,7 @@ import { getSocketIO } from "@/lib/io";
 import { z } from "zod";
 import fs from "fs/promises";
 import path from "path";
+import { logActivity } from "@/lib/audit-logger";
 
 const patchSchema = z.object({
   content: z.string().min(1),
@@ -93,6 +94,16 @@ export async function PATCH(
       },
     });
 
+    await logActivity({
+      userId: session.id,
+      userName: session.name,
+      userRole: session.role,
+      actionType: "MESSAGE_EDITED",
+      moduleName: "MESSAGE",
+      description: `User ${session.name} edited a message in conversation ${message.conversationId}`,
+      req: request,
+    });
+
     // Realtime notification sync
     const io = getSocketIO();
     if (io) {
@@ -165,6 +176,16 @@ export async function DELETE(
         },
       });
 
+      await logActivity({
+        userId: session.id,
+        userName: session.name,
+        userRole: session.role,
+        actionType: "MESSAGE_DELETED",
+        moduleName: "MESSAGE",
+        description: `User ${session.name} deleted a message for themselves in conversation ${message.conversationId}`,
+        req: request,
+      });
+
       return NextResponse.json({ success: true });
     } else {
       // Delete for Everyone
@@ -228,6 +249,18 @@ export async function DELETE(
           actionType: isModeratorDelete ? "MODERATOR_DELETE" : "DELETE_FOR_EVERYONE",
           oldContent: message.content,
         },
+      });
+
+      await logActivity({
+        userId: session.id,
+        userName: session.name,
+        userRole: session.role,
+        actionType: "MESSAGE_DELETED",
+        moduleName: "MESSAGE",
+        description: isModeratorDelete
+          ? `Moderator ${session.name} deleted a message for everyone in conversation ${message.conversationId}`
+          : `User ${session.name} deleted a message for everyone in conversation ${message.conversationId}`,
+        req: request,
       });
 
       // Realtime notification sync

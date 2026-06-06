@@ -2,6 +2,7 @@ import { Server as SocketIOServer, Socket } from "socket.io";
 import { prisma } from "../../src/lib/prisma";
 import { notifyMany } from "../../src/lib/notifications-server";
 import { SocketUser, onlineUsers } from "../socket/state";
+import { logActivity } from "../../src/lib/audit-logger";
 
 export async function handleJoinConversation(socket: Socket, conversationId: string) {
   socket.join(`conversation:${conversationId}`);
@@ -68,6 +69,27 @@ export async function handleSendMessage(
         },
       },
     });
+
+    // Logging Activity
+    await logActivity({
+      userId: user.id,
+      userName: user.name,
+      userRole: user.role,
+      actionType: "MESSAGE_SENT",
+      moduleName: "MESSAGE",
+      description: `Sent message in conversation ${data.conversationId}`,
+    });
+
+    if (data.fileUrl || (data.fileIds && data.fileIds.length > 0)) {
+      await logActivity({
+        userId: user.id,
+        userName: user.name,
+        userRole: user.role,
+        actionType: "FILE_SHARED",
+        moduleName: "FILE",
+        description: `Shared file "${data.fileName || "unnamed file"}" in conversation ${data.conversationId}`,
+      });
+    }
 
     const members = await prisma.conversationMember.findMany({
       where: {

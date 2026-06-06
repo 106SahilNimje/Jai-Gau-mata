@@ -348,3 +348,21 @@ model MessageReceipt {
   @@index([userId])
 }
 
+model ActivityLog {
+  id          String   @id @default(cuid())
+  userId      String?
+  userName    String?
+  userRole    String?
+  actionType  String   // e.g. USER_LOGIN, PASSWORD_CHANGE, TICKET_CREATION, etc.
+  moduleName  String   // e.g. AUTH, MESSAGE, TICKET, MEETING, ADMIN, FILE, SECURITY
+  description String
+  ipAddress   String?
+  deviceInfo  String?
+  timestamp   DateTime @default(now())
+
+  @@index([timestamp])
+  @@index([userId])
+  @@index([moduleName])
+  @@index([actionType])
+}
+

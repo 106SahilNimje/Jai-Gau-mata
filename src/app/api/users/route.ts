@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth";
 import { z } from "zod";
+import { logActivity } from "@/lib/audit-logger";
 
 const createUserSchema = z.object({
   email: z.string().email(),
@@ -33,7 +34,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    await requireAdmin();
+    const admin = await requireAdmin();
     const body = await request.json();
     const data = createUserSchema.parse(body);
 
@@ -51,6 +52,16 @@ export async function POST(request: NextRequest) {
         role: data.role,
       },
       select: { id: true, email: true, name: true, role: true, createdAt: true },
+    });
+
+    await logActivity({
+      userId: admin.id,
+      userName: admin.name,
+      userRole: admin.role,
+      actionType: "ACCOUNT_CREATION",
+      moduleName: "ADMIN",
+      description: `Created account for ${user.name} (${user.email}) with role ${user.role}`,
+      req: request,
     });
 
     return NextResponse.json(user, { status: 201 });

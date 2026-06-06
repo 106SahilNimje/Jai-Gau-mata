@@ -6,6 +6,7 @@ import { Readable } from "stream";
 import { prisma } from "@/lib/prisma";
 import { getSession, verifyToken, SessionUser } from "@/lib/auth";
 import { canViewTicket } from "@/lib/ticket-permissions";
+import { logActivity } from "@/lib/audit-logger";
 
 interface FileParams {
   params: Promise<{ id: string }>;
@@ -97,6 +98,16 @@ export async function GET(request: NextRequest, { params }: FileParams) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    await logActivity({
+      userId: sessionUser.id,
+      userName: sessionUser.name,
+      userRole: sessionUser.role,
+      actionType: "FILE_DOWNLOAD",
+      moduleName: "FILE",
+      description: `Downloaded file "${file.name}"`,
+      req: request,
+    });
+
     // 4. Verify file exists on disk
     const diskPath = path.join(process.cwd(), "uploads", file.filePath);
     if (!existsSync(diskPath)) {
@@ -172,6 +183,16 @@ export async function PATCH(request: NextRequest, { params }: FileParams) {
       data: { name: newName }
     });
 
+    await logActivity({
+      userId: sessionUser.id,
+      userName: sessionUser.name,
+      userRole: sessionUser.role,
+      actionType: "FILE_RENAME",
+      moduleName: "FILE",
+      description: `Renamed file from "${file.name}" to "${newName}"`,
+      req: request,
+    });
+
     // Also update any message's cached fileName
     if (file.messageId) {
       await prisma.message.update({
@@ -229,6 +250,16 @@ export async function DELETE(request: NextRequest, { params }: FileParams) {
     // 3. Delete DB record
     await prisma.uploadedFile.delete({
       where: { id }
+    });
+
+    await logActivity({
+      userId: sessionUser.id,
+      userName: sessionUser.name,
+      userRole: sessionUser.role,
+      actionType: "FILE_DELETE",
+      moduleName: "FILE",
+      description: `Deleted file "${file.name}"`,
+      req: request,
     });
 
     return NextResponse.json({ success: true });

@@ -4,6 +4,7 @@ import { getSession } from "@/lib/auth";
 import { z } from "zod";
 import { notifyUsers } from "@/lib/notify-api";
 import { getSocketIO } from "@/lib/io";
+import { logActivity } from "@/lib/audit-logger";
 
 const ticketSchema = z.object({
   title: z.string().min(1),
@@ -72,8 +73,31 @@ export async function POST(request: NextRequest) {
       include: {
         createdBy: { select: { id: true, name: true, role: true } },
         assignedTo: { select: { id: true, name: true, role: true } },
+        files: true,
       },
     });
+
+    await logActivity({
+      userId: session.id,
+      userName: session.name,
+      userRole: session.role,
+      actionType: "TICKET_CREATION",
+      moduleName: "TICKET",
+      description: `Created ticket "${ticket.title}" (Priority: ${ticket.priority})`,
+      req: request,
+    });
+
+    if (data.fileIds && data.fileIds.length > 0) {
+      await logActivity({
+        userId: session.id,
+        userName: session.name,
+        userRole: session.role,
+        actionType: "FILE_SHARED",
+        moduleName: "FILE",
+        description: `Attached ${data.fileIds.length} files to ticket "${ticket.title}"`,
+        req: request,
+      });
+    }
 
     const notifyIds: string[] = [];
     if (data.assignedToId && data.assignedToId !== session.id) {

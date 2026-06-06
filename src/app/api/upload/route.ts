@@ -5,6 +5,7 @@ import { getSession } from "@/lib/auth";
 import { isFileTypeSupported } from "@/lib/file-validation";
 import { prisma } from "@/lib/prisma";
 import { getSocketIO } from "@/lib/io";
+import { logActivity } from "@/lib/audit-logger";
 
 export async function POST(request: NextRequest) {
   const session = await getSession();
@@ -48,6 +49,16 @@ export async function POST(request: NextRequest) {
         filePath: safeName,
         uploadedById: session.id,
       }
+    });
+
+    await logActivity({
+      userId: session.id,
+      userName: session.name,
+      userRole: session.role,
+      actionType: "FILE_UPLOAD",
+      moduleName: "FILE",
+      description: `Uploaded file "${uploadedFile.name}" (${(uploadedFile.size / 1024).toFixed(1)} KB)`,
+      req: request,
     });
 
     const io = getSocketIO();

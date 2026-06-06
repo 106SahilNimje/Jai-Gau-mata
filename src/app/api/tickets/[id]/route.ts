@@ -7,6 +7,7 @@ import { canUpdateTicket } from "@/lib/ticket-permissions";
 import { needsMissReason } from "@/lib/ticket-deadline";
 import { notifyUser } from "@/lib/notify-api";
 import { getSocketIO } from "@/lib/io";
+import { logActivity } from "@/lib/audit-logger";
 
 async function archiveCurrentDeadline(
   ticketId: string,
@@ -209,6 +210,46 @@ export async function PATCH(
       },
     });
 
+    // Logging Activity
+    if (data.status !== undefined && ticket.status !== updated.status) {
+      await logActivity({
+        userId: session.id,
+        userName: session.name,
+        userRole: session.role,
+        actionType: updated.status === "CLOSED"
+          ? "TICKET_CLOSED"
+          : (ticket.status === "CLOSED" ? "TICKET_REOPENED" : "TICKET_STATUS_CHANGE"),
+        moduleName: "TICKET",
+        description: `Changed ticket "${updated.title}" status from ${ticket.status} to ${updated.status}`,
+        req: request,
+      });
+    }
+
+    if (data.priority !== undefined && ticket.priority !== updated.priority) {
+      await logActivity({
+        userId: session.id,
+        userName: session.name,
+        userRole: session.role,
+        actionType: "TICKET_PRIORITY_CHANGE",
+        moduleName: "TICKET",
+        description: `Changed ticket "${updated.title}" priority from ${ticket.priority} to ${updated.priority}`,
+        req: request,
+      });
+    }
+
+    if (isReassigning) {
+      const assigneeName = updated.assignedTo?.name || "Unassigned";
+      await logActivity({
+        userId: session.id,
+        userName: session.name,
+        userRole: session.role,
+        actionType: "TICKET_ASSIGNMENT",
+        moduleName: "TICKET",
+        description: `Assigned ticket "${updated.title}" to ${assigneeName}`,
+        req: request,
+      });
+    }
+
     if (isReassigning && updated.assignedToId && updated.assignedToId !== session.id) {
       await notifyUser(updated.assignedToId, {
         type: "TICKET",
@@ -268,6 +309,28 @@ export async function POST(
     });
 
     await prisma.ticket.update({ where: { id }, data: { updatedAt: new Date() } });
+
+    await logActivity({
+      userId: session.id,
+      userName: session.name,
+      userRole: session.role,
+      actionType: "TICKET_COMMENT_ADDED",
+      moduleName: "TICKET",
+      description: `Added comment to ticket "${ticket.title}"`,
+      req: request,
+    });
+
+    if (fileIds && fileIds.length > 0) {
+      await logActivity({
+        userId: session.id,
+        userName: session.name,
+        userRole: session.role,
+        actionType: "FILE_SHARED",
+        moduleName: "FILE",
+        description: `Attached ${fileIds.length} files to comment on ticket "${ticket.title}"`,
+        req: request,
+      });
+    }
 
     return NextResponse.json(comment, { status: 201 });
   } catch (err) {

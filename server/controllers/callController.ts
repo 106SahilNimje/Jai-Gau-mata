@@ -2,6 +2,7 @@ import { Server as SocketIOServer, Socket } from "socket.io";
 import { prisma } from "../../src/lib/prisma";
 import { createNotification } from "../../src/lib/notifications-server";
 import { SocketUser, onlineUsers, callRooms, callRoomMeta } from "../socket/state";
+import { logActivity as logAuditActivity } from "../../src/lib/audit-logger";
 
 // --- Database Logging Helper Functions ---
 
@@ -67,6 +68,14 @@ async function addCallParticipant(roomId: string, userId: string, userName: stri
         activityType: "PARTICIPANT_JOINED",
       },
     });
+
+    await logAuditActivity({
+      userId,
+      userName,
+      actionType: "USER_JOINED_MEETING",
+      moduleName: "MEETING",
+      description: `Joined meeting / call session: ${roomId}`,
+    });
   } catch (err) {
     console.error("Error in addCallParticipant:", err);
   }
@@ -93,6 +102,14 @@ async function removeCallParticipant(roomId: string, userId: string, userName: s
         userName,
         activityType: "PARTICIPANT_LEFT",
       },
+    });
+
+    await logAuditActivity({
+      userId,
+      userName,
+      actionType: "USER_LEFT_MEETING",
+      moduleName: "MEETING",
+      description: `Left meeting / call session: ${roomId}`,
     });
   } catch (err) {
     console.error("Error in removeCallParticipant:", err);
