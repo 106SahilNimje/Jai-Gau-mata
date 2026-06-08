@@ -4,12 +4,18 @@ An all-in-one collaboration platform for your team and clients — replace Teleg
 
 ## Features
 
-- **Admin onboarding** — Create accounts for teammates and clients (you stay admin)
-- **Tickets** — Create, assign, track status, and comment on support requests
-- **Real-time chat** — Direct messages and group chats with typing indicators
-- **Admin chat access** — Admins can view all conversations
-- **Voice & video calls** — 1:1 and group calls via WebRTC
-- **Calendar** — Schedule meetings and invite participants
+- **Two-Factor Authentication (2FA) Security** — Secure email verification codes (via Nodemailer), password validation settings, rate-limited login validation (max 5 attempts), and forgot password recovery.
+- **Meeting & Call Recording** — WebRTC video/audio capture, client-side Web Audio API track mixing, private file folder storage, range-streaming support (`206 Partial Content`), and short-lived signed download URLs.
+- **Screen Sharing** — P2P screen sharing, presenter controls handoff, host override controls, and active presenter UI indicators.
+- **File Sharing** — Dedicated file manager to share, rename, download, and delete file attachments across chat streams, ticket comments, and scheduled meetings.
+- **Message Search** — Real-time search indexing and filtering by contents, uploader, date, and conversation.
+- **Ticket Priority & Management** — Ticket priorities (Low, Medium, High, Urgent), bucket boards, order positioning, assignment, deadline history, and comments.
+- **Dashboard Analytics** — Analytics indicators, interactive charts, and system usage statistics.
+- **Read Receipts** — Real-time delivery and seen indicators for direct messages and group conversations.
+- **Message Edit/Delete** — Logged editing capabilities, moderator deletion options, and delete-for-me/everyone features.
+- **Activity Logs** — Security audit logging, logs search/export to CSV, role-based visibility restrictions, and IP tracking.
+- **Calendar & Google Calendar Integration** — Local scheduling with participant notifications and external Google Calendar sync support.
+- **Admin Onboarding & Access** — Super Admin and Admin dashboards to manage users, roles, and bypass chat access restrictions.
 
 ## Quick Start
 
@@ -62,6 +68,13 @@ Copy `.env` and update for production:
 DATABASE_URL="file:./dev.db"
 JWT_SECRET="your-long-random-secret"
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
+
+# SMTP Mail Settings (Required for 2FA & Resets)
+SMTP_HOST="smtp.mailtrap.io"
+SMTP_PORT=2525
+SMTP_USER="your-smtp-username"
+SMTP_PASS="your-smtp-password"
+SMTP_FROM="no-reply@teamshub.local"
 ```
 
 For production, use PostgreSQL:
@@ -100,9 +113,9 @@ prisma/
 
 - Set a strong `JWT_SECRET`
 - Use PostgreSQL instead of SQLite
-- Deploy behind HTTPS (required for camera/microphone)
+- Configure active SMTP credentials in `.env` for 2FA validation and password recovery
+- Deploy behind HTTPS (required for camera/microphone access and WebRTC recording features)
 - Consider a TURN server for WebRTC behind strict NATs
-- Add email notifications for tickets and meetings (future enhancement)
 
 ## Scripts
 
@@ -112,3 +125,5 @@ prisma/
 | `npm run build` | Build Next.js app                    |
 | `npm run db:setup` | Create DB + seed admin account  |
 | `npm run db:push`  | Apply Prisma schema changes     |
+| `npx ts-node src/lib/test-2fa.ts` | Run 2FA Integration Tests |
+| `npx ts-node src/lib/test-recordings.ts` | Run Meeting Recording Integration Tests |
