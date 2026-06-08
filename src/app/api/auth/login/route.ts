@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { createToken } from "@/lib/auth";
 import { z } from "zod";
 import { logActivity } from "@/lib/audit-logger";
+import crypto from "crypto";
+import { sendOTPEmail, sendSecurityAlertEmail } from "@/lib/mail";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -40,6 +42,46 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
     }
 
+    if (user.isTwoFactorEnabled) {
+      // Generate a secure 6-digit OTP
+      const otpCode = crypto.randomInt(100000, 1000000).toString();
+      const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+      const hashedOtp = await bcrypt.hash(otpCode, 10);
+
+      // Invalidate any active OTPs first
+      await prisma.otpVerification.updateMany({
+        where: { userId: user.id, isUsed: false },
+        data: { isUsed: true },
+      });
+
+      // Create new OTP verification record
+      await prisma.otpVerification.create({
+        data: {
+          userId: user.id,
+          otpCode: hashedOtp,
+          expiresAt,
+        },
+      });
+
+      // Send OTP via Nodemailer
+      await sendOTPEmail(user.email, otpCode, 5);
+
+      await logActivity({
+        userId: user.id,
+        userName: user.name,
+        userRole: user.role,
+        actionType: "OTP_GENERATED",
+        moduleName: "SECURITY",
+        description: `OTP generated for login verification for user ${user.name}`,
+        req: request,
+      });
+
+      return NextResponse.json({
+        requiresOTP: true,
+        userId: user.id,
+      });
+    }
+
     const token = await createToken({
       id: user.id,
       email: user.email,
@@ -56,6 +98,20 @@ export async function POST(request: NextRequest) {
       description: `User ${user.name} logged in successfully`,
       req: request,
     });
+
+    // Send New Login Security Email
+    const ipAddress = request.headers.get("x-forwarded-for") || request.headers.get("x-real-ip");
+    const deviceInfo = request.headers.get("user-agent");
+    try {
+      await sendSecurityAlertEmail(
+        user.email,
+        "New Login Detected",
+        `A new login was detected on your account at ${new Date().toLocaleString()}.`,
+        { ipAddress, deviceInfo }
+      );
+    } catch (mailErr) {
+      console.error("Failed to send login security email:", mailErr);
+    }
 
     const response = NextResponse.json({
       user: { id: user.id, email: user.email, name: user.name, role: user.role },
@@ -74,6 +130,8 @@ export async function POST(request: NextRequest) {
     if (err instanceof z.ZodError) {
       return NextResponse.json({ error: "Invalid input" }, { status: 400 });
     }
+    console.error("Login route error:", err);
     return NextResponse.json({ error: "Login failed" }, { status: 500 });
   }
 }
+

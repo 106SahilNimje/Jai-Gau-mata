@@ -51,6 +51,7 @@ model User {
   role      Role     @default(CLIENT)
   avatar    String?
   isActive  Boolean  @default(true)
+  isTwoFactorEnabled Boolean  @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -68,6 +69,7 @@ model User {
   searchLogs         SearchLog[]
   messageReceipts    MessageReceipt[]
   readTicketComments TicketComment[] @relation("TicketCommentReader")
+  otpVerifications   OtpVerification[]
 }
 
 model TicketBucket {
@@ -365,4 +367,19 @@ model ActivityLog {
   @@index([moduleName])
   @@index([actionType])
 }
+
+model OtpVerification {
+  id        String   @id @default(cuid())
+  userId    String
+  otpCode   String
+  expiresAt DateTime
+  attempts  Int      @default(0)
+  isUsed    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
 

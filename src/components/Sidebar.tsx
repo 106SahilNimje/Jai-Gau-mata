@@ -11,6 +11,7 @@ import {
   LogOut,
   MessageSquare,
   Search,
+  Settings,
   Ticket,
   Users,
 } from "lucide-react";
@@ -34,6 +35,7 @@ const navItems = [
   { href: "/dashboard/calendar", label: "Calendar", icon: Calendar },
   { href: "/dashboard/files", label: "Files", icon: FileText },
   { href: "/dashboard/logs", label: "Call History", icon: History },
+  { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];
 
 
