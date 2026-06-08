@@ -70,6 +70,8 @@ model User {
   messageReceipts    MessageReceipt[]
   readTicketComments TicketComment[] @relation("TicketCommentReader")
   otpVerifications   OtpVerification[]
+  recordingsHosted   MeetingRecording[] @relation("RecordedBy")
+  recordingParticipations RecordingParticipant[]
 }
 
 model TicketBucket {
@@ -103,6 +105,7 @@ model Ticket {
   comments   TicketComment[]
   deadlineHistory TicketDeadlineHistory[]
   files           UploadedFile[]
+  recordings      MeetingRecording[]
 }
 
 model TicketDeadlineHistory {
@@ -142,6 +145,7 @@ model Conversation {
   members  ConversationMember[]
   messages Message[]
   topics   ConversationTopic[]
+  recordings MeetingRecording[]
 }
 
 model ConversationTopic {
@@ -242,6 +246,7 @@ model Meeting {
   organizer    User                 @relation("MeetingOrganizer", fields: [organizerId], references: [id])
   participants MeetingParticipant[]
   files        UploadedFile[]
+  recordings   MeetingRecording[]
 }
 
 model MeetingParticipant {
@@ -379,6 +384,45 @@ model OtpVerification {
 
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId])
+}
+
+model MeetingRecording {
+  id             String   @id @default(cuid())
+  roomId         String   @unique
+  meetingId      String?
+  conversationId String?
+  ticketId       String?
+  title          String
+  fileUrl        String
+  filePath       String
+  size           Int
+  duration       Int
+  hostId         String
+  createdAt      DateTime @default(now())
+
+  host           User     @relation("RecordedBy", fields: [hostId], references: [id], onDelete: Cascade)
+  meeting        Meeting? @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  ticket         Ticket?  @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  participants   RecordingParticipant[]
+
+  @@index([meetingId])
+  @@index([conversationId])
+  @@index([ticketId])
+  @@index([hostId])
+}
+
+model RecordingParticipant {
+  id          String   @id @default(cuid())
+  recordingId String
+  userId      String
+
+  recording   MeetingRecording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([recordingId, userId])
+  @@index([recordingId])
   @@index([userId])
 }
 

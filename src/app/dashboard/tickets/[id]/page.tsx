@@ -3,7 +3,8 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Paperclip, X, Download, Edit3, Trash2 } from "lucide-react";
+import { ArrowLeft, Paperclip, X, Download, Edit3, Trash2, Video } from "lucide-react";
+import { useActiveCall } from "@/contexts/ActiveCallContext";
 import {
   statusColors,
   priorityColors,
@@ -51,6 +52,9 @@ export default function TicketDetailPage() {
   const [comment, setComment] = useState("");
   const [user, setUser] = useState<{ id: string; role: string } | null>(null);
   const [contacts, setContacts] = useState<{ id: string; name: string }[]>([]);
+  const [recordings, setRecordings] = useState<any[]>([]);
+
+  const { startCall } = useActiveCall();
 
   // Comment upload state
   const [commentFiles, setCommentFiles] = useState<{ id: string; name: string; url: string; size: number; type: string }[]>([]);
@@ -66,11 +70,77 @@ export default function TicketDetailPage() {
       .then(setTicket);
   }
 
+  function loadRecordings() {
+    fetch(`/api/recordings?ticketId=${id}`)
+      .then((r) => r.json())
+      .then(setRecordings);
+  }
+ 
   useEffect(() => {
     loadTicket();
+    loadRecordings();
     fetch("/api/auth/me").then((r) => r.json()).then((d) => setUser(d.user));
     fetch("/api/contacts").then((r) => r.json()).then(setContacts);
   }, [id]);
+
+  const startTicketCall = () => {
+    if (!ticket) return;
+    const roomId = `ticket-${ticket.id}-${Date.now()}`;
+    const others = [];
+    if (ticket.assignedTo && ticket.assignedTo.id !== user?.id) {
+      others.push({ id: ticket.assignedTo.id, name: ticket.assignedTo.name });
+    }
+    if (ticket.createdById !== user?.id) {
+      others.push({ id: ticket.createdById, name: ticket.createdBy.name });
+    }
+
+    startCall({
+      roomId,
+      conversationId: null,
+      isGroup: others.length > 1,
+      participants: others,
+      isInitiator: true,
+    });
+  };
+
+  const handlePlayRecording = async (rec: any) => {
+    try {
+      const res = await fetch(`/api/recordings/${rec.id}`);
+      if (res.ok) {
+        const data = await res.json();
+        setPreviewUrl(data.downloadUrl);
+      } else {
+        alert("Failed to acquire secure playback URL");
+      }
+    } catch {
+      alert("Network error");
+    }
+  };
+
+  const handleDownloadRecording = async (rec: any) => {
+    try {
+      const res = await fetch(`/api/recordings/${rec.id}`);
+      if (res.ok) {
+        const data = await res.json();
+        window.open(`${data.downloadUrl}&download=true`, "_blank");
+      } else {
+        alert("Failed to acquire secure download link");
+      }
+    } catch {
+      alert("Network error");
+    }
+  };
+
+  const formatTime = (secs: number) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${s < 10 ? "0" : ""}${s}`;
+  };
+
+  const formatSize = (bytes: number) => {
+    const mb = bytes / (1024 * 1024);
+    return `${mb.toFixed(1)} MB`;
+  };
 
   async function updateField(field: string, value: string) {
     await fetch(`/api/tickets/${id}`, {
@@ -207,7 +277,16 @@ export default function TicketDetailPage() {
       </Link>
 
       <div className="bg-white rounded-xl border border-slate-200 p-6 mb-6">
-        <h1 className="text-xl font-bold text-slate-900 mb-2">{ticket.title}</h1>
+        <div className="flex justify-between items-start mb-2">
+          <h1 className="text-xl font-bold text-slate-900">{ticket.title}</h1>
+          <button
+            type="button"
+            onClick={startTicketCall}
+            className="flex items-center gap-2 px-3 py-1.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-xs font-semibold shadow transition-all active:scale-95 shrink-0"
+          >
+            <Video size={14} /> Start Call
+          </button>
+        </div>
         <p className="text-slate-600 mb-4 whitespace-pre-wrap">{ticket.description}</p>
         <div className="flex flex-wrap gap-3 text-sm">
           <span className={`px-2 py-0.5 rounded text-xs ${statusColors[ticket.status]}`}>
@@ -283,6 +362,44 @@ export default function TicketDetailPage() {
                   </div>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {/* Ticket Recordings */}
+        {recordings && recordings.length > 0 && (
+          <div className="mt-4 pt-4 border-t border-slate-100">
+            <h3 className="font-semibold text-xs text-slate-500 mb-2 uppercase tracking-wider">Recordings ({recordings.length})</h3>
+            <div className="flex flex-wrap gap-2">
+              {recordings.map((rec) => (
+                <div key={rec.id} className="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg p-2.5 max-w-sm w-full">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <span className="text-sm shrink-0">🎬</span>
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => handlePlayRecording(rec)}
+                        className="text-xs font-semibold text-indigo-650 hover:underline truncate block text-left w-full"
+                      >
+                        {rec.title}
+                      </button>
+                      <p className="text-[10px] text-slate-400">
+                        {formatTime(rec.duration)} · {formatSize(rec.size)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadRecording(rec)}
+                      className="p-1.5 hover:bg-slate-200 rounded text-slate-500"
+                      title="Download"
+                    >
+                      <Download size={12} />
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}

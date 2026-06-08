@@ -103,6 +103,271 @@ export function CallOverlay({
   const screenShareStateRef = useRef<ScreenShareState | null>(null);
   const screenVideoRef = useRef<HTMLVideoElement>(null);
 
+  // Recording states
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingStartTime, setRecordingStartTime] = useState<number | null>(null);
+  const [recordingDuration, setRecordingDuration] = useState(0);
+  const [recordingHostId, setRecordingHostId] = useState<string | null>(null);
+  const [recordingHostName, setRecordingHostName] = useState<string | null>(null);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const recordingChunksRef = useRef<Blob[]>([]);
+  const recordingTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const recordingDurationRef = useRef(0);
+
+  const uploadRecording = async (blob: Blob, type: "audio" | "video") => {
+    try {
+      const formData = new FormData();
+      formData.append("file", blob, type === "video" ? "recording.webm" : "recording.weba");
+      formData.append("roomId", roomId);
+      formData.append("duration", String(recordingDurationRef.current || 1));
+      formData.append("title", `Recording - ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+      formData.append("hostId", currentUser.id);
+      
+      const participantsList = [currentUser.id, ...remoteParticipants.map(p => p.id)];
+      formData.append("participantIds", JSON.stringify(participantsList));
+
+      const response = await fetch("/api/recordings/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "Failed to upload recording");
+      }
+    } catch (err) {
+      console.error("Failed to upload recording:", err);
+    }
+  };
+
+  const startRecording = async () => {
+    if (isRecording) return;
+    try {
+      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      audioContextRef.current = audioCtx;
+
+      const dest = audioCtx.createMediaStreamDestination();
+      let hasAudio = false;
+
+      // 1. Add local audio track
+      if (localStreamRef.current && !muted) {
+        const audioTracks = localStreamRef.current.getAudioTracks();
+        if (audioTracks.length > 0) {
+          try {
+            const source = audioCtx.createMediaStreamSource(new MediaStream([audioTracks[0]]));
+            source.connect(dest);
+            hasAudio = true;
+          } catch (e) {
+            console.error("Error connecting local audio source:", e);
+          }
+        }
+      }
+
+      // 2. Add remote audio tracks
+      remoteParticipants.forEach((p) => {
+        const stream = remoteStreamsRef.current.get(p.id);
+        if (stream) {
+          const audioTracks = stream.getAudioTracks();
+          if (audioTracks.length > 0) {
+            try {
+              const source = audioCtx.createMediaStreamSource(new MediaStream([audioTracks[0]]));
+              source.connect(dest);
+              hasAudio = true;
+            } catch (e) {
+              console.error(`Error connecting remote audio source for ${p.name}:`, e);
+            }
+          }
+        }
+      });
+
+      // 3. Determine video track
+      let videoTrack: MediaStreamTrack | null = null;
+      if (isSharingScreen && localScreenStreamRef.current) {
+        videoTrack = localScreenStreamRef.current.getVideoTracks()[0];
+      } else if (remoteScreenStream) {
+        videoTrack = remoteScreenStream.getVideoTracks()[0];
+      } else if (localStreamRef.current && !videoOff && localStreamRef.current.getVideoTracks().length > 0) {
+        videoTrack = localStreamRef.current.getVideoTracks()[0];
+      } else {
+        // Look for first active remote video track
+        for (const p of remoteParticipants) {
+          const stream = remoteStreamsRef.current.get(p.id);
+          if (stream && stream.getVideoTracks().length > 0) {
+            videoTrack = stream.getVideoTracks()[0];
+            break;
+          }
+        }
+      }
+
+      // 4. Construct the recording stream
+      const tracks: MediaStreamTrack[] = [];
+      if (hasAudio) {
+        tracks.push(dest.stream.getAudioTracks()[0]);
+      }
+      if (videoTrack) {
+        tracks.push(videoTrack);
+      }
+
+      if (tracks.length === 0) {
+        alert("No audio or video streams available to record.");
+        return;
+      }
+
+      const recordStream = new MediaStream(tracks);
+
+      // Determine mimeType
+      let mimeType = "";
+      if (videoTrack) {
+        const types = [
+          "video/webm;codecs=vp9,opus",
+          "video/webm;codecs=vp8,opus",
+          "video/webm",
+        ];
+        for (const t of types) {
+          if (MediaRecorder.isTypeSupported(t)) {
+            mimeType = t;
+            break;
+          }
+        }
+      } else {
+        const types = [
+          "audio/webm;codecs=opus",
+          "audio/webm",
+        ];
+        for (const t of types) {
+          if (MediaRecorder.isTypeSupported(t)) {
+            mimeType = t;
+            break;
+          }
+        }
+      }
+
+      const options = mimeType ? { mimeType } : undefined;
+      const recorder = new MediaRecorder(recordStream, options);
+      mediaRecorderRef.current = recorder;
+
+      const chunks: Blob[] = [];
+      recordingChunksRef.current = chunks;
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          chunks.push(e.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        const finalBlob = new Blob(chunks, { type: mimeType || (videoTrack ? "video/webm" : "audio/webm") });
+        await uploadRecording(finalBlob, videoTrack ? "video" : "audio");
+        try {
+          audioCtx.close();
+        } catch (e) {
+          console.error("Error closing AudioContext:", e);
+        }
+      };
+
+      recorder.start(1000); // chunk every 1 second
+      
+      const now = Date.now();
+      setIsRecording(true);
+      setRecordingStartTime(now);
+      setRecordingDuration(0);
+      recordingDurationRef.current = 0;
+      setRecordingHostId(currentUser.id);
+      setRecordingHostName(currentUser.name);
+
+      recordingTimerRef.current = setInterval(() => {
+        const newDuration = Math.floor((Date.now() - now) / 1000);
+        recordingDurationRef.current = newDuration;
+        setRecordingDuration(newDuration);
+      }, 1000);
+
+      // Emit recording status to others
+      socketRef.current?.emit("call:signal", {
+        roomId,
+        signal: {
+          type: "recording-status",
+          isRecording: true,
+          recordingHostId: currentUser.id,
+          recordingHostName: currentUser.name,
+          startedAt: now,
+        },
+      });
+
+    } catch (err) {
+      console.error("Failed to start recording:", err);
+    }
+  };
+
+  const stopRecording = () => {
+    if (!isRecording) return;
+    if (recordingHostId === currentUser.id) {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
+      setIsRecording(false);
+      setRecordingStartTime(null);
+      setRecordingDuration(0);
+      setRecordingHostId(null);
+      setRecordingHostName(null);
+
+      // Notify others
+      socketRef.current?.emit("call:signal", {
+        roomId,
+        signal: {
+          type: "recording-status",
+          isRecording: false,
+          recordingHostId: null,
+          recordingHostName: null,
+          startedAt: null,
+        },
+      });
+    }
+  };
+
+  const stopAndLeave = async (action: () => void) => {
+    if (isRecording && recordingHostId === currentUser.id && mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      const uploadPromise = new Promise<void>((resolve) => {
+        const originalOnStop = mediaRecorderRef.current!.onstop;
+        mediaRecorderRef.current!.onstop = async () => {
+          if (originalOnStop) {
+            await originalOnStop.call(mediaRecorderRef.current!, {} as Event);
+          }
+          resolve();
+        };
+      });
+      mediaRecorderRef.current.stop();
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
+      setIsRecording(false);
+      socketRef.current?.emit("call:signal", {
+        roomId,
+        signal: {
+          type: "recording-status",
+          isRecording: false,
+          recordingHostId: null,
+          recordingHostName: null,
+          startedAt: null,
+        },
+      });
+      await uploadPromise;
+    }
+    action();
+  };
+
+  const formatDuration = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${s < 10 ? "0" : ""}${s}`;
+  };
+
   const activeScreenStream = isSharingScreen ? localScreenStreamRef.current : remoteScreenStream;
 
   useEffect(() => {
@@ -511,11 +776,7 @@ export function CallOverlay({
 
     const onSignal = async (data: {
       from: string;
-      signal: {
-        type: string;
-        sdp?: RTCSessionDescriptionInit;
-        candidate?: RTCIceCandidateInit;
-      };
+      signal: any;
     }) => {
       if (data.from === currentUser.id) return;
 
@@ -525,6 +786,24 @@ export function CallOverlay({
         await handleAnswer(data.from, data.signal.sdp);
       } else if (data.signal.type === "candidate" && data.signal.candidate) {
         await handleCandidate(data.from, data.signal.candidate);
+      } else if (data.signal.type === "recording-status") {
+        const sig = data.signal;
+        setIsRecording(sig.isRecording);
+        setRecordingHostId(sig.recordingHostId);
+        setRecordingHostName(sig.recordingHostName);
+        setRecordingStartTime(sig.startedAt);
+        if (sig.isRecording && sig.startedAt) {
+          if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+          recordingTimerRef.current = setInterval(() => {
+            setRecordingDuration(Math.floor((Date.now() - sig.startedAt) / 1000));
+          }, 1000);
+        } else {
+          if (recordingTimerRef.current) {
+            clearInterval(recordingTimerRef.current);
+            recordingTimerRef.current = null;
+          }
+          setRecordingDuration(0);
+        }
       }
     };
 
@@ -546,6 +825,20 @@ export function CallOverlay({
           const shouldInitiate = isInitiatorRef.current || currentUser.id < p.id;
           void getOrCreatePC(p.id, shouldInitiate);
         }
+      }
+
+      // If we are recording and we are the host, sync the recording state to anyone who joined
+      if (isRecording && recordingHostId === currentUser.id) {
+        socketRef.current?.emit("call:signal", {
+          roomId,
+          signal: {
+            type: "recording-status",
+            isRecording: true,
+            recordingHostId: currentUser.id,
+            recordingHostName: currentUser.name,
+            startedAt: recordingStartTime,
+          },
+        });
       }
     };
 
@@ -585,6 +878,12 @@ export function CallOverlay({
 
     return () => {
       socket.emit("call:leave-room", roomId);
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
       localScreenStreamRef.current?.getTracks().forEach((t) => t.stop());
       peerConnections.current.forEach((pc) => pc.close());
@@ -617,18 +916,22 @@ export function CallOverlay({
 
   function handleLeave() {
     stopLocalScreenShare();
-    localStreamRef.current?.getTracks().forEach((t) => t.stop());
-    peerConnections.current.forEach((pc) => pc.close());
-    peerConnections.current.clear();
-    onLeave();
+    void stopAndLeave(() => {
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      peerConnections.current.forEach((pc) => pc.close());
+      peerConnections.current.clear();
+      onLeave();
+    });
   }
 
   function handleEndForEveryone() {
     stopLocalScreenShare();
-    localStreamRef.current?.getTracks().forEach((t) => t.stop());
-    peerConnections.current.forEach((pc) => pc.close());
-    peerConnections.current.clear();
-    onEndForEveryone();
+    void stopAndLeave(() => {
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      peerConnections.current.forEach((pc) => pc.close());
+      peerConnections.current.clear();
+      onEndForEveryone();
+    });
   }
 
   const isHost = currentUser.id === screenShareState?.hostId;
@@ -724,6 +1027,17 @@ export function CallOverlay({
           <ChevronDown size={18} />
           Leave Call
         </button>
+
+        {/* Recording Status Center */}
+        {isRecording ? (
+          <div className="flex items-center gap-2 bg-red-950/30 border border-red-500/20 px-3 py-1.5 rounded-full text-xs font-semibold shadow-md shadow-red-950/20">
+            <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse shrink-0" />
+            <span className="text-red-400">Rec {formatDuration(recordingDuration)}</span>
+            <span className="text-slate-400 text-[10px]">({recordingHostName || "Host"})</span>
+          </div>
+        ) : (
+          <div />
+        )}
 
         <div className="flex items-center gap-3">
           <span className="text-xs text-white/70 bg-white/5 border border-white/10 rounded-full px-3 py-1">
@@ -1062,6 +1376,45 @@ export function CallOverlay({
             title="Share screen"
           >
             <Monitor size={22} />
+          </button>
+        )}
+
+        {/* Record Call Button */}
+        {isRecording ? (
+          recordingHostId === currentUser.id ? (
+            <button
+              type="button"
+              onClick={stopRecording}
+              className="rounded-full p-4 bg-red-650 hover:bg-red-700 text-white transition-all hover:scale-105"
+              title="Stop recording"
+            >
+              <span className="relative flex h-5.5 w-5.5 items-center justify-center">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-white"></span>
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="rounded-full p-4 bg-red-950/40 border border-red-900/20 text-red-400 transition-all cursor-not-allowed opacity-65"
+              title={`Recording started by ${recordingHostName || "Host"}`}
+            >
+              <span className="relative flex h-5.5 w-5.5 items-center justify-center">
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
+              </span>
+            </button>
+          )
+        ) : (
+          <button
+            type="button"
+            onClick={startRecording}
+            className="rounded-full p-4 bg-slate-800 hover:bg-slate-700 text-white transition-all hover:scale-105"
+            title="Start recording"
+          >
+            <span className="relative flex h-5.5 w-5.5 items-center justify-center">
+              <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-600"></span>
+            </span>
           </button>
         )}
 

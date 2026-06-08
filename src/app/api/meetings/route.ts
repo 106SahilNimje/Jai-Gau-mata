@@ -37,6 +37,15 @@ export async function GET(request: NextRequest) {
       participants: {
         include: { user: { select: { id: true, name: true, role: true } } },
       },
+      recordings: {
+        select: {
+          id: true,
+          title: true,
+          duration: true,
+          size: true,
+          createdAt: true,
+        },
+      },
     },
     orderBy: { startTime: "asc" },
   });

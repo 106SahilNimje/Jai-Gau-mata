@@ -19,6 +19,14 @@ import { useSocketToken } from "@/hooks/useSocketToken";
 import { getSocket } from "@/lib/socket";
 import { useActiveCall } from "@/contexts/ActiveCallContext";
 
+interface MeetingRecording {
+  id: string;
+  title: string;
+  duration: number;
+  size: number;
+  createdAt: string;
+}
+
 interface Meeting {
   id: string;
   title: string;
@@ -28,6 +36,7 @@ interface Meeting {
   meetingLink: string | null;
   organizer: { name: string };
   participants: { user: { id: string; name: string; role: string } }[];
+  recordings?: MeetingRecording[];
 }
 
 interface Contact {
@@ -277,6 +286,30 @@ export default function CalendarPage() {
                 >
                   <Video size={12} /> Join meeting
                 </button>
+
+                {/* Associated Recordings */}
+                {m.recordings && m.recordings.length > 0 && (
+                  <div className="mt-3 pt-2.5 border-t border-slate-100">
+                    <p className="text-xs font-semibold text-slate-700">Recordings:</p>
+                    <div className="space-y-1.5 mt-1.5">
+                      {m.recordings.map((rec) => (
+                        <div key={rec.id} className="flex items-center justify-between text-xs bg-slate-50 border border-slate-150 rounded-lg p-2">
+                          <span className="font-medium text-slate-800 truncate max-w-[120px]" title={rec.title}>
+                            {rec.title}
+                          </span>
+                          <a
+                            href={`/api/recordings/${rec.id}/download?download=true`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-indigo-600 hover:text-indigo-800 font-semibold"
+                          >
+                            Download
+                          </a>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
             {dayMeetings.length === 0 && (

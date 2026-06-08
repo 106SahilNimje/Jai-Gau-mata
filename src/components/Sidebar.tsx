@@ -14,6 +14,7 @@ import {
   Settings,
   Ticket,
   Users,
+  Video,
 } from "lucide-react";
 import { cn, getInitials, roleLabels } from "@/lib/utils";
 import { disconnectSocket } from "@/lib/socket";
@@ -35,6 +36,7 @@ const navItems = [
   { href: "/dashboard/calendar", label: "Calendar", icon: Calendar },
   { href: "/dashboard/files", label: "Files", icon: FileText },
   { href: "/dashboard/logs", label: "Call History", icon: History },
+  { href: "/dashboard/recordings", label: "Recordings", icon: Video },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];
 
